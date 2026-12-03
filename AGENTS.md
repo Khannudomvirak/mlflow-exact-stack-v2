@@ -76,6 +76,7 @@ Vault issues each service its own identity and credentials; MinIO stores files; 
   - `setup/vault_init.sh` — one-shot `vault-init` script: writes the MinIO keys to Vault KV, then a read-only policy and AppRole per consumer plus that role's `role_id`/`secret_id`.
   - `setup/vault_fetch.sh` — one-shot `*-creds` sidecar script: AppRole login, then renders only that service's keys.
   - `setup/minio_provision.sh` — one-shot `minio-provision` script: creates one bucket-scoped MinIO user per service with `mc`.
+  - `setup/temp_creds_demo.sh` — run on a live stack to show a service identity exchanged for a short-lived, bucket-scoped credential with an expiry.
   - `Start Demo.bat` — Windows-only full-stack launcher.
   - `Reset Demo.bat` — Windows-only destructive reset.
   - `START HERE.md` — short universal setup guide.
@@ -165,7 +166,7 @@ Requirements: Docker Desktop with WSL2, about 10 GB free disk for images, and fr
 
 The launcher probes Docker Desktop at `%ProgramFiles%\Docker\Docker\Docker Desktop.exe`, then the per-user `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`, then `%LOCALAPPDATA%\Docker\Docker Desktop.exe`; all three install locations are supported.
 
-`Reset Demo.bat` wipes the nine Docker volumes: MinIO data, Nessie catalog, MLflow database, Dremio data, and the five Vault volumes (`approle-nessie`, `approle-mlflow`, `s3-creds-nessie`, `s3-creds-mlflow`, `s3seed`). A stack created before the per-service volumes can also leave an unused `vault-creds` volume behind; `down -v` removes it. Vault itself is in-memory, so it starts empty anyway. It does not delete host files.
+`Reset Demo.bat` wipes the eleven Docker volumes: MinIO data, Nessie catalog, MLflow database, Dremio data, and the seven Vault volumes (`approle-nessie`, `approle-mlflow`, `approle-dremio`, `s3-creds-nessie`, `s3-creds-mlflow`, `s3-creds-dremio`, `s3seed`). A stack created before the per-service volumes can also leave an unused `vault-creds` volume behind; `down -v` removes it. Vault itself is in-memory, so it starts empty anyway. It does not delete host files.
 
 ### Distribution for friends (Windows-first)
 
@@ -362,7 +363,7 @@ Two separate asks; do not merge them into one feature.
 | Auto-run the notebook (`nbconvert --execute`) | **Rejected** — a manual `Run All` is safer; an auto-run can add runs and move `champion` |
 | Landing page for the four UIs | **Rejected** — out of scope; the launcher already opens the tabs |
 
-Why only one service needs a login: of the eleven Compose services, only Dremio has an account anyone creates. MinIO's root login is a single `.env` bootstrap value read by `minio` and `minio-init`; Nessie and MLflow fetch their own keys from Vault through their own AppRole (see below); Nessie, MLflow and Jupyter have no auth at all. So "autologin" here is two API calls, not an identity system.
+Why only one service needs a login: of the twelve Compose services, only Dremio has an account anyone creates. MinIO's root login is a single `.env` bootstrap value read by `minio` and `minio-init`; Nessie, MLflow and Dremio fetch their own keys from Vault through their own AppRole (see below); Nessie, MLflow and Jupyter have no auth at all. So "autologin" here is two API calls, not an identity system.
 
 Accepted behaviour:
 
@@ -393,8 +394,8 @@ The teacher also raised service-to-service identity and HashiCorp Vault. What ex
 | Service | Image | Does |
 |---|---|---|
 | `vault-init` | vault | The only container holding the root token. Keeps the admin pair at `secret/lakehouse/minio`, then per consumer writes a key at `secret/lakehouse/s3/<svc>`, a policy that can read only that path, an AppRole with `token_ttl=1h`, and `role_id`/`secret_id` into `approle-<svc>`. Also writes the key to the `s3seed` volume for provisioning. |
-| `minio-provision` | minio (ships `mc`) | Registers the same pair as a bucket-scoped MinIO user: `nessie-svc` on `warehouse`, `mlflow-svc` on `mlflow`, under canned policies `lakehouse-warehouse-rw` / `lakehouse-mlflow-rw`. |
-| `nessie-creds`, `mlflow-creds` | vault | Log in with their own AppRole and render only their own key into `s3-creds-<svc>`. |
+| `minio-provision` | minio (ships `mc`) | Registers the same pair as a bucket-scoped MinIO user: `nessie-svc` and `mlflow-svc` read/write their own bucket, `dremio-svc` is **read-only** on `warehouse`, under canned policies `lakehouse-warehouse-rw`, `lakehouse-mlflow-rw`, `lakehouse-warehouse-ro`. |
+| `nessie-creds`, `mlflow-creds`, `dremio-creds` | vault | Log in with their own AppRole and render only their own key into `s3-creds-<svc>`. |
 
 - `depends_on` orders it: `vault` healthy -> `vault-init` -> `minio-provision` (after `minio-init` created the buckets) -> `*-creds` -> `nessie`/`mlflow`. `minio-init` uses the `.env` bootstrap pair, as `minio` itself does.
 - Dev mode is in-memory, so `docker compose restart vault` empties it. `vault-init` restores each key from the `s3seed` volume rather than regenerating it, which keeps MinIO's users and the running consumers valid; that path is exercised by restarting Vault and running `up` again. Keys only rotate if `s3seed` is deleted, and then the consumers must be recreated (`docker compose up -d --force-recreate nessie mlflow`).
@@ -406,7 +407,32 @@ The teacher also raised service-to-service identity and HashiCorp Vault. What ex
 - Tool notes: `vault token lookup` has no `-field` flag (use `vault read -field=policies auth/token/lookup-self`); `mc admin user remove` takes no `--force`; and a KV v2 policy path must be written relative to the mount (`secret/data/<path>`), because `secret/data/secret/...` fails closed. That last mistake originally rendered *empty* keys while the sidecar still exited 0, so `vault_fetch.sh` now aborts on an empty read.
 - Verified 2026-11-27 after a full `down`/`up`: `vault-init`, `minio-init`, `minio-provision`, `nessie-creds`, `mlflow-creds` all exit 0; a second `up` logs `reusing the existing key` and leaves the rendered files unchanged; after `docker compose restart vault` plus an `up` the log says `restored the <svc> key from s3seed`, the rendered keys are byte-identical and an MLflow S3 write still succeeds; `mc admin user list` shows exactly `nessie-svc` and `mlflow-svc`; each key lists only its own bucket and gets `AccessDenied` on the other; as the nessie role its own KV path reads while another service's path, a write and `vault policy list` all return 403; `spark-sql` counts **2,500** rows, Dremio's SQL returns 2,500, MLflow round-trips an object, and Nessie main stays at `640214d2...` matching `state/ingest_summary.json`.
 
-**Deliberately not done:** token renewal/rotation/revocation, dynamic secrets, mTLS, and delivery of `role_id`/`secret_id` by an orchestrator instead of a volume. Dremio and Tableau still connect with the MinIO admin pair its Nessie source was configured with. Dev mode keeps secrets in memory, so every restart re-issues them.
+**Dremio is a consumer too (added 2026-12-03).** Its Nessie source used to be configured with the MinIO root pair, which made the admin credential the one identity still serving a workload. It now has its own AppRole, its own key at `secret/lakehouse/s3/dremio`, and its own MinIO user `dremio-svc` that is **read-only on `warehouse`** - Dremio only reads those tables; Spark is what commits them. `setup/dremio_bootstrap.ps1` asks the `dremio-creds` sidecar for the key (`docker compose run --rm --no-deps --entrypoint sh dremio-creds -c '/vault-fetch.sh >/dev/null && cat /credentials/s3.env'`) instead of reading `.env`, and recreates an existing source whose `awsAccessKey` no longer matches. Tableau never talks to MinIO: it goes through Dremio. The root pair is now used only by `minio`/`minio-init` and as the last-resort fallback in that script.
+
+**Deliberately not done:** token renewal/rotation/revocation, dynamic secrets, mTLS, and delivery of `role_id`/`secret_id` by an orchestrator instead of a volume. Dev mode keeps secrets in memory, so every restart re-issues them.
+
+### Temporary credentials (the other half of service-to-service, built 2026-12-03)
+
+Identity and permission were in place; what was missing is that a credential
+should be temporary. `setup/temp_creds_demo.sh` demonstrates it on a live stack:
+
+```bash
+docker compose run --rm --no-deps --entrypoint sh minio-provision /temp-creds-demo.sh
+```
+
+- It reads the `nessie` identity from the `s3seed` volume, issues a MinIO service
+  account for that user with `--expiry 15m` (`TTL=2m` overrides), lists
+  `warehouse` with the temporary key, is refused on `mlflow`, then revokes it.
+- The temporary credential inherits the parent user's canned policy, so the
+  bucket split still holds; the root pair is used only to issue and revoke.
+- The `compose` file mounts the script into `minio-provision` for that reason;
+  it is not part of the normal `up`.
+- `vault_fetch.sh` now prints the AppRole token lease (`token lease 3600s,
+  renewable`) so the login itself is visibly temporary.
+
+Still manual: rotating a live service's S3 key. Delete `secret/lakehouse/s3/<svc>`
+and its file in `s3seed`, `docker compose up -d`, then recreate the consumers.
+Nothing auto-rotates, and this is not done during a demo.
 
 ## Verification and change discipline
 
@@ -417,7 +443,7 @@ Before claiming a change works:
 1. `docker compose config` passes.
 2. Core endpoints return 200.
 3. Nessie main matches `state/ingest_summary.json` after ingestion.
-3b. `vault-init`, `minio-provision` and both `*-creds` sidecars exit 0; each service's AppRole reads only its own path and is denied a write; each MinIO user reaches only its own bucket; a Spark/MLflow S3 read succeeds with the rendered keys.
+3b. `vault-init`, `minio-provision` and all three `*-creds` sidecars exit 0; each service's AppRole reads only its own path and is denied a write; each MinIO user reaches only its own bucket; a Spark/MLflow S3 read succeeds with the rendered keys; `setup/temp_creds_demo.sh` issues a credential with an expiry, reaches only its own bucket, and is refused on the other.
 3c. `Start Demo.bat` prints `Dremio signed in.` and `MinIO signed in.`; if the demo browser is blocked it still opens the normal login tabs instead of aborting the start.
 4. Dremio returns the expected 2,500 rows.
 5. MLflow has the expected runs, models, and champion alias.
@@ -443,10 +469,10 @@ Everyone here works through an AI agent, so these rules are written for the agen
 
 - Presentation: recorded and done.
 - Working directory: session moved to `C:\Theara\YEAR 3\SEMESTER 1\PP`; repo at `Data Lakehouse\MLflow Exact Stack V2`.
-- Local repo: `main` tracks `origin/main` at `10d952f` (37 tracked files); all earlier branches and PRs are merged, so only `main` remains. `notebooks/lakehouse_mlflow.ipynb` (Run All outputs), `.env`, and local session summaries stay untracked; `derby.log` and `metastore_db/` are disposable Spark leftovers.
+- Local repo: `main` tracks `origin/main` at `acaf84d` (39 tracked files); all earlier branches and PRs are merged, so only `main` remains. `notebooks/lakehouse_mlflow.ipynb` (Run All outputs), `.env`, and local session summaries stay untracked; `derby.log` and `metastore_db/` are disposable Spark leftovers.
 - Repo: public.
-- Stack: **not running** as of 2026-12-03 (Docker Desktop stopped). Never assume containers or volumes exist; start with `Start Demo.bat` or `docker compose --profile dremio up -d --build`.
+- Stack: **running** as of 2026-12-03 with all twelve services up and the one-shots exited 0 (`vault` was restarted on purpose to exercise the in-memory wipe and re-seeded all three keys). Earlier that day the stack had been stopped and the volumes were empty, so ingestion was re-run; Nessie main is now `eedde710...` and `state/ingest_summary.json` matches it.
 - ZIP: not present; the public repo is the complete clone source.
 - Autologin: Dremio provisioning **implemented and verified** 2026-11-23 (admin123 user, Nessie source, `.env` password, launcher step `[3b/5]`). Browser sign-in for Dremio and MinIO **added** 2026-12-03 via `setup/dremio_autologin.ps1` (`[3c/5]`, `[3d/5]`); its fill/submit logic is tested headlessly, but the full run was not repeated because Docker was stopped. Notebook auto-run and the landing page were rejected.
-- Vault: dev-mode container with **one identity per service** (policy + AppRole + fetch sidecar) and **one bucket-scoped MinIO user per service** (`nessie-svc`, `mlflow-svc`) **implemented and verified** 2026-11-27 (see "Vault" above). MinIO's own root login is still the Compose default pair (`minioadmin`/`minioadmin`, overridable in `.env`); token renewal, rotation and revocation stay the production story.
-- Stack state after the service-to-service work: all eleven compose services settled, MinIO holds exactly two non-root users (`nessie-svc` limited to `warehouse`, `mlflow-svc` limited to `mlflow`), Nessie main unchanged at `640214d2...`, MLflow at 4 runs with `churn_classifier@champion` = version 3 (run `aa456c61...`, ROC AUC 0.7995). Nine Docker volumes exist; `Reset Demo.bat` / `down -v` clears all of them. An audit the same day removed one stale `lakehouse-exact_vault-creds` volume left over from the earlier shared-file design, so the running stack now matches the documented nine.
+- Vault: dev-mode container with **one identity per service** (policy + AppRole + fetch sidecar) and **one bucket-scoped MinIO user per service** (`nessie-svc`, `mlflow-svc`) **implemented and verified** 2026-11-27 (see "Vault" above). Temporary credentials are now shown too: `setup/temp_creds_demo.sh` issues a 15-minute credential for the `nessie` identity and proves it is still bucket-scoped, and the sidecars print their AppRole token lease. MinIO's own root login is still the Compose default pair (`minioadmin`/`minioadmin`, overridable in `.env`); automatic rotation and revocation stay the production story.
+- Stack state after the service-to-service work: all twelve compose services settled, MinIO holds exactly three non-root users (`nessie-svc` rw on `warehouse`, `mlflow-svc` rw on `mlflow`, `dremio-svc` **ro** on `warehouse`). MLflow was rebuilt by hand after the reset (Dremio stopped first, since 8 GB cannot hold both): 2 runs, `rf-100` (ROC AUC 0.7995) and `rf-300` (0.785), `churn_classifier` at versions 1-2 with `@champion` on version 1 (run `833500d8...`, the `rf-100` model). Eleven Docker volumes exist; `Reset Demo.bat` / `down -v` clears all of them. An audit the same day removed one stale `lakehouse-exact_vault-creds` volume left over from the earlier shared-file design, so the running stack now matches the documented nine.

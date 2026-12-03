@@ -19,12 +19,13 @@ set -eu
 : "${VAULT_TOKEN:?VAULT_TOKEN must be set}"
 
 # The admin/bootstrap pair stays readable only by the root token; it is what
-# `minio` and `minio-init` start with from .env, kept here for humans and Dremio.
+# `minio` and `minio-init` start with from .env, kept here for humans only: no
+# consumer reads it any more.
 ADMIN_SECRET_PATH="${ADMIN_SECRET_PATH:-secret/lakehouse/minio}"
 APPROLE_ROOT="${APPROLE_ROOT:-/approle}"
 SEED_ROOT="${SEED_ROOT:-/s3seed}"
 TOKEN_TTL="${TOKEN_TTL:-1h}"
-SERVICES="${SERVICES:-nessie mlflow}"
+SERVICES="${SERVICES:-nessie mlflow dremio}"
 
 random_hex() {
   head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-"$1"

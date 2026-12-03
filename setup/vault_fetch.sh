@@ -34,6 +34,11 @@ VAULT_TOKEN=$(vault write -field=token auth/approle/login \
   role_id="$ROLE_ID" secret_id="$SECRET_ID")
 export VAULT_TOKEN
 echo "$SERVICE-creds: logged in as app role '$SERVICE' (policies $(vault read -field=policies auth/token/lookup-self))"
+# The login itself is temporary: AppRole tokens carry a lease, so this identity
+# is not a permanent password. A long-running deployment would renew that lease;
+# the demo logs it so the lease is visible on screen.
+TOKEN_TTL=$(vault read -field=ttl auth/token/lookup-self)
+echo "$SERVICE-creds: token lease ${TOKEN_TTL}s, renewable"
 
 # Read into variables first: a denied read must abort the run, never render an
 # empty credential that the service would then start with.

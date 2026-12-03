@@ -44,7 +44,7 @@ data version each model learned from.
 Vault 2.2.2 runs in **dev mode**: in-memory store, already unsealed, fixed root
 token `lakehouse-dev-root`. Only the one-shot `vault-init` container holds that
 token. For each consumer it generates an S3 key pair at that service's own path
-(`secret/lakehouse/s3/nessie`, `secret/lakehouse/s3/mlflow`), writes a policy that
+(`secret/lakehouse/s3/nessie`, `secret/lakehouse/s3/mlflow`, `secret/lakehouse/s3/dremio`), writes a policy that
 can read only that path, and creates an AppRole with a one-hour token TTL plus
 that role's `role_id` / `secret_id` in the service's own volume.
 
@@ -55,11 +55,12 @@ No two services share a credential, and no service ever sees the root token.
 
 The storage side matches. `minio-provision` (the pinned MinIO image, which ships
 `mc`) registers that same key pair as a MinIO user restricted to one bucket:
-`nessie-svc` on `warehouse`, `mlflow-svc` on `mlflow`, each with a canned policy
-that allows list/read/write inside its bucket and nothing else.
+`nessie-svc` and `mlflow-svc` read and write their own bucket, and `dremio-svc`
+is **read-only** on `warehouse` - Dremio only ever reads those tables, Spark is
+what commits them. Each user gets a canned policy for exactly that.
 
 ```bash
-docker compose logs vault-init minio-provision nessie-creds mlflow-creds
+docker compose logs vault-init minio-provision nessie-creds mlflow-creds dremio-creds
 docker compose exec vault sh -c 'VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=lakehouse-dev-root vault kv get secret/lakehouse/s3/mlflow'
 docker compose exec vault sh -c 'VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=lakehouse-dev-root vault policy read lakehouse-s3-nessie'
 ```
@@ -81,15 +82,33 @@ docker compose run --rm --no-deps --entrypoint sh nessie-creds -c '
 The same split holds at the bucket level: MLflow's key cannot list `warehouse`
 and Nessie's cannot list `mlflow`; both answer `AccessDenied`.
 
+That is identification and permission. The second half of service-to-service
+authentication is that a credential is **temporary**: a service asks for one,
+gets it with an expiry, and it dies on its own. `setup/temp_creds_demo.sh` shows
+that on the live stack:
+
+```bash
+docker compose run --rm --no-deps --entrypoint sh minio-provision /temp-creds-demo.sh
+```
+
+It takes the `nessie` identity, issues a credential that expires in 15 minutes
+(`TTL=2m` to change it), lists `warehouse` with it, is refused on `mlflow`, and
+then revokes it. The root account is used only to issue and revoke.
+
+The sidecars also print the lease on their login (`token lease 3600s,
+renewable`), so the identity itself is visibly temporary, not a stored password.
+
 Vault UI: <http://localhost:8200>, token `lakehouse-dev-root` (set
 `VAULT_DEV_ROOT_TOKEN_ID` in `.env` to change it; `VAULT_PORT` moves the port).
 
 Two limits are deliberate. MinIO's own root login has to exist before anything
 can store it, so that pair still arrives from `.env`; it is kept at
-`secret/lakehouse/minio` for Dremio and for humans, readable only by the root
-token. And dev mode keeps secrets in memory, so they are lost on restart and
-re-seeded on the next start: there is no token renewal, rotation or revocation
-here.
+`secret/lakehouse/minio` for humans only, readable only by the root token - no
+container uses it any more, Dremio included. And dev mode keeps secrets in memory, so they are lost on restart and
+re-seeded on the next start. Rotating a live service's S3 key is a manual
+sequence: remove `secret/lakehouse/s3/<service>` and that service's file in the
+`s3seed` volume, run `docker compose up -d`, then recreate the consumers
+(`docker compose up -d --force-recreate nessie mlflow`). Nothing auto-rotates.
 
 ### Dremio and the BI branch
 
@@ -131,7 +150,9 @@ username **`admin123`** and your own password, and add a **Nessie** source at
 `http://nessie:19120/api/v2` with Nessie authentication **none**. In **Storage**
 choose **AWS**, then enter `warehouse` after the fixed `s3://` prefix (the full
 value is `s3://warehouse`; do not add a leading slash). Use **AWS Access Key**
-with `minioadmin` / `minioadmin`, and add the connection properties
+with Dremio's own pair - print it with `docker compose run --rm --no-deps --entrypoint sh dremio-creds -c 'cat /credentials/s3.env'`
+(`S3_ACCESS_KEY` / `S3_SECRET_KEY`, the read-only `dremio-svc` user; the
+`minioadmin` root pair still works here but is not what the automation uses) - and add the connection properties
 `fs.s3a.path.style.access=true`, `fs.s3a.endpoint=minio:9000`, and
 `dremio.s3.compat=true`; uncheck **Encrypt connection**.
 Query `SELECT * FROM nessie.lakehouse.churn_features LIMIT 20;`. The Tableau
@@ -324,8 +345,8 @@ docker compose --profile dremio down -v
 ```
 
 This removes the MinIO data, Nessie RocksDB store, MLflow SQLite database,
-Dremio data (if the optional profile was used) and the five Vault volumes (`approle-nessie`, `approle-mlflow`, `s3-creds-nessie`,
-`s3-creds-mlflow`, `s3seed`); a stack created before these volumes existed can also
+Dremio data (if the optional profile was used) and the seven Vault volumes (`approle-nessie`, `approle-mlflow`,
+`approle-dremio`, `s3-creds-nessie`, `s3-creds-mlflow`, `s3-creds-dremio`, `s3seed`); a stack created before these volumes existed can also
 leave an unused `vault-creds` volume, which `down -v` removes;
 Vault is in-memory and starts empty anyway. The notebook's saved outputs
 stay in the file. `Start Demo.bat` reloads the data; click Run All once

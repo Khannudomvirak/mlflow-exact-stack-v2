@@ -91,9 +91,10 @@ that on the live stack:
 docker compose run --rm --no-deps --entrypoint sh minio-provision /temp-creds-demo.sh
 ```
 
-It takes the `nessie` identity, issues a credential that expires in 15 minutes
-(`TTL=2m` to change it), lists `warehouse` with it, is refused on `mlflow`, and
-then revokes it. The root account is used only to issue and revoke.
+It takes the `nessie` identity, issues a credential that expires in 20 minutes
+(`TTL="30 minutes"` to change it, but MinIO refuses anything under 15), lists
+`warehouse` with it, is refused on `mlflow`, and then revokes it. The root
+account is used only to issue and revoke.
 
 The sidecars also print the lease on their login (`token lease 3600s,
 renewable`), so the identity itself is visibly temporary, not a stored password.

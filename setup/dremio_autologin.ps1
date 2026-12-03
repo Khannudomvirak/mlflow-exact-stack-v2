@@ -1,22 +1,27 @@
-# Sign in to the Dremio UI automatically, without typing.
+# Sign in to a local service UI automatically, without typing.
 #
-# Dremio OSS has no URL/token handoff or SSO in this stack, so the only way to
-# skip its login screen is to drive the real login form in a browser. This uses
-# the Chrome DevTools Protocol against a dedicated demo profile, so it never
-# touches the user's normal browser profile.
+# Dremio OSS and the MinIO console have no URL/token handoff or SSO in this
+# stack, so the only way to skip their login screens is to drive the real form
+# in a browser. This uses the Chrome DevTools Protocol against a dedicated demo
+# profile, so it never touches the user's normal browser profile.
 #
 # The profile persists under %LOCALAPPDATA%\LakehouseDemo\browser-profile. Once
-# it holds a Dremio session, later runs simply find themselves already logged in.
+# it holds a session, later runs simply find themselves already logged in.
 #
 # Failure is never fatal: the launcher falls back to opening the normal login
 # page. Tableau is NOT covered; it still asks for the Dremio password once.
 param(
-    [string]$BaseUrl = "http://localhost:9047",
+    [ValidateSet("dremio", "minio")]
+    [string]$Target = "dremio",
+    [string]$BaseUrl,
+    [string]$User,
+    [string]$Password,
     [string]$Browser,
     [int]$Port = 9333,
     [string]$ProfileDir,
     [switch]$Headless,
-    [switch]$QuitOnSuccess
+    [switch]$QuitOnSuccess,
+    [switch]$NewTab
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,10 +37,32 @@ function Get-DotEnvValue([string]$name) {
     return $null
 }
 
-$user = if ($env:DREMIO_USER) { $env:DREMIO_USER } else { Get-DotEnvValue "DREMIO_USER" }
-$password = if ($env:DREMIO_PASSWORD) { $env:DREMIO_PASSWORD } else { Get-DotEnvValue "DREMIO_PASSWORD" }
-if (-not $user) { $user = "admin123" }
-if (-not $password) { $password = "admin123" }
+switch ($Target) {
+    "dremio" {
+        if (-not $BaseUrl) { $BaseUrl = "http://localhost:9047" }
+        if (-not $User) {
+            $User = if ($env:DREMIO_USER) { $env:DREMIO_USER } else { Get-DotEnvValue "DREMIO_USER" }
+        }
+        if (-not $Password) {
+            $Password = if ($env:DREMIO_PASSWORD) { $env:DREMIO_PASSWORD } else { Get-DotEnvValue "DREMIO_PASSWORD" }
+        }
+        if (-not $User) { $User = "admin123" }
+        if (-not $Password) { $Password = "admin123" }
+    }
+    "minio" {
+        if (-not $BaseUrl) { $BaseUrl = "http://localhost:9001" }
+        if (-not $User) {
+            $User = if ($env:MINIO_ROOT_USER) { $env:MINIO_ROOT_USER } else { Get-DotEnvValue "MINIO_ROOT_USER" }
+        }
+        if (-not $Password) {
+            $Password = if ($env:MINIO_ROOT_PASSWORD) { $env:MINIO_ROOT_PASSWORD } else { Get-DotEnvValue "MINIO_ROOT_PASSWORD" }
+        }
+        if (-not $User) { $User = "minioadmin" }
+        if (-not $Password) { $Password = "minioadmin" }
+    }
+}
+
+$label = if ($Target -eq "dremio") { "Dremio" } else { "MinIO" }
 
 if (-not $ProfileDir) {
     $ProfileDir = Join-Path $env:LOCALAPPDATA "LakehouseDemo\browser-profile"
@@ -52,7 +79,7 @@ if (-not $Browser) {
     ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }
 if (-not $Browser) {
-    throw "No Edge or Chrome found for Dremio autologin."
+    throw "No Edge or Chrome found for the autologin."
 }
 
 function Stop-ProfileBrowser {
@@ -68,6 +95,7 @@ function Stop-ProfileBrowser {
 }
 
 # Reuse a browser already started with this profile and debug port.
+$launched = $false
 $devtools = $null
 try {
     $devtools = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json" -TimeoutSec 2
@@ -84,6 +112,7 @@ if (-not $devtools) {
     if ($Headless) { $args = @("--headless=new") + $args }
     $args += "`"$BaseUrl`""
     Start-Process -FilePath $Browser -ArgumentList ($args -join " ") | Out-Null
+    $launched = $true
 
     $deadline = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $deadline) {
@@ -98,14 +127,25 @@ if (-not $devtools) {
     throw "The browser debug endpoint did not start."
 }
 
-$target = $devtools | Where-Object { $_.type -eq "page" } | Select-Object -First 1
-if (-not $target) {
+$page = $null
+if ($NewTab -and -not $launched) {
+    try {
+        $page = Invoke-RestMethod -Method Put -Uri "http://127.0.0.1:$Port/json/new?$BaseUrl" -TimeoutSec 5
+    } catch { $page = $null }
+}
+if (-not $page) {
+    $page = $devtools | Where-Object { $_.type -eq "page" -and $_.url -like "$BaseUrl*" } | Select-Object -First 1
+}
+if (-not $page) {
+    $page = $devtools | Where-Object { $_.type -eq "page" } | Select-Object -First 1
+}
+if (-not $page) {
     throw "The browser has no page target to drive."
 }
 
 $script:ws = [System.Net.WebSockets.ClientWebSocket]::new()
 $script:ct = [System.Threading.CancellationToken]::None
-$script:ws.ConnectAsync([Uri]$target.webSocketDebuggerUrl, $script:ct).GetAwaiter().GetResult() | Out-Null
+$script:ws.ConnectAsync([Uri]$page.webSocketDebuggerUrl, $script:ct).GetAwaiter().GetResult() | Out-Null
 
 $script:cdpId = 0
 function Invoke-Cdp([string]$method, $params = @{}) {
@@ -171,12 +211,12 @@ try {
 
     if (-not $found) {
         $url = Eval "location.href"
-        if ($url -notmatch "login") {
-            Write-Host "Dremio is already signed in."
+        if ($url -notmatch "login|signin|sign-in") {
+            Write-Host "$label is already signed in."
             if ($QuitOnSuccess) { Stop-ProfileBrowser }
             exit 0
         }
-        throw "The Dremio login form did not appear."
+        throw "The $Target login form did not appear."
     }
 
     $userJson = ConvertTo-Json -InputObject $user -Compress
@@ -198,7 +238,7 @@ try {
 
     $state = Eval $fill
     if ($state -ne "submitted") {
-        throw "Could not submit the Dremio login form ($state)."
+        throw "Could not submit the $Target login form ($state)."
     }
 
     $ok = $false
@@ -208,13 +248,13 @@ try {
             if (-not (Eval $hasPassword)) { $ok = $true; break }
         } catch { }
     }
-    if (-not $ok) { throw "Dremio did not finish signing in." }
+    if (-not $ok) { throw "$Target did not finish signing in." }
 
-    Write-Host "Dremio signed in."
+    Write-Host "$label signed in."
     if ($QuitOnSuccess) { Stop-ProfileBrowser }
     exit 0
 } catch {
-    Write-Host "Dremio autologin failed: $($_.Exception.Message)"
+    Write-Host "$Target autologin failed: $($_.Exception.Message)"
     Stop-ProfileBrowser
     exit 1
 } finally {

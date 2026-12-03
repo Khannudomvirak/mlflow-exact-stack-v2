@@ -57,6 +57,15 @@ if errorlevel 1 (
   set "DREMIO_AUTO=1"
 )
 
+echo [3d/5] Signing in to MinIO in the demo browser...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup\dremio_autologin.ps1" -Target minio -NewTab
+if errorlevel 1 (
+  set "MINIO_AUTO=0"
+  echo       Autologin unavailable - the MinIO tab will ask for minioadmin.
+) else (
+  set "MINIO_AUTO=1"
+)
+
 powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:11434/api/tags | Out-Null; exit 0 } catch { exit 1 }"
 if errorlevel 1 (
   echo.
@@ -89,7 +98,11 @@ if errorlevel 1 set "HAS_RUNS=0"
 echo [5/5] Opening the UIs...
 start "" http://localhost:5000
 start "" http://localhost:8888/lab/tree/notebooks/lakehouse_mlflow.ipynb
-start "" http://localhost:9001
+if "%MINIO_AUTO%"=="1" (
+  echo       MinIO is already open and signed in.
+) else (
+  start "" http://localhost:9001
+)
 start "" http://localhost:19120/api/v2/trees/main
 if "%DREMIO_AUTO%"=="1" (
   echo       Dremio is already open and signed in.
@@ -108,7 +121,11 @@ if "%HAS_RUNS%"=="0" (
   echo      Run All again only if you want a live run; it adds runs and moves the champion.
 )
 echo   3. MLflow: experiment churn-lakehouse-exact-stack - open rf-100 (v1 champion).
-echo   MinIO: http://localhost:9001 - login minioadmin / minioadmin
+if "%MINIO_AUTO%"=="1" (
+  echo   MinIO: http://localhost:9001 - already signed in as minioadmin
+) else (
+  echo   MinIO: http://localhost:9001 - login minioadmin / minioadmin
+)
   echo   Vault: http://localhost:8200 - dev mode, token lakehouse-dev-root
   echo          The MinIO keys live in secret/lakehouse/minio (see README.md).
 echo   4. Dremio: http://localhost:9047 - admin123 and the Nessie source are ready.

@@ -117,12 +117,13 @@ On Windows `Start Demo.bat` does this for you: `setup/dremio_bootstrap.ps1`
 creates the **`admin123`** user and the **Nessie** source through the Dremio REST
 API. Nothing is typed in the UI, and a second start creates nothing. It then runs
 `setup/dremio_autologin.ps1`, which opens a dedicated Chrome/Edge demo profile and
-submits the login form for you (launcher step `[3c/5]`). The profile lives in
-`%LOCALAPPDATA%\LakehouseDemo\browser-profile`, so later starts are already signed
-in. If automation fails, the launcher falls back to the normal login page; use
-**`admin123`** / **`admin123`** - that is also the password Tableau asks for.
-Dremio requires 8+ characters with a digit, so `admin` alone is refused; set
-`DREMIO_PASSWORD` in `.env` to override it. Tableau is still manual.
+submits the Dremio and MinIO login forms for you (launcher steps `[3c/5]` and
+`[3d/5]`). The profile lives in `%LOCALAPPDATA%\LakehouseDemo\browser-profile`, so
+later starts are already signed in. If automation fails, the launcher falls back
+to the normal login page; Dremio is `admin123` / `admin123` and MinIO is
+`minioadmin` / `minioadmin`. Dremio requires 8+ characters with a digit, so
+`admin` alone is refused; set `DREMIO_PASSWORD` in `.env` to override it. Tableau
+is still manual.
 
 The manual steps below are the fallback for macOS/Linux and for an existing
 `admin123` whose password differs from `.env`: create the first user with

@@ -71,7 +71,7 @@ Vault issues each service its own identity and credentials; MinIO stores files; 
   - `Tableau_Churn_Dashboard.twb` — live Tableau workbook over Dremio.
   - `Tableau Driver/` — Dremio JDBC 26.0.5 jar and instructions.
   - `setup/dremio_bootstrap.ps1` — idempotent Dremio provisioning (the admin123 user + Nessie source); called by the launcher. Not required on macOS/Linux.
-  - `setup/dremio_autologin.ps1` — Windows: opens a dedicated Chrome/Edge profile and submits the Dremio login form, with a fallback to the normal login page. Not used on macOS/Linux.
+  - `setup/dremio_autologin.ps1` — Windows: opens a dedicated Chrome/Edge profile and submits the Dremio and MinIO login forms, with a fallback to the normal login pages. Not used on macOS/Linux.
   - `setup/enable_mlflow_assistant.py` — build-time patch for MLflow's beta AI Assistant (see "Invariants and gotchas").
   - `setup/vault_init.sh` — one-shot `vault-init` script: writes the MinIO keys to Vault KV, then a read-only policy and AppRole per consumer plus that role's `role_id`/`secret_id`.
   - `setup/vault_fetch.sh` — one-shot `*-creds` sidecar script: AppRole login, then renders only that service's keys.
@@ -357,7 +357,7 @@ Two separate asks; do not merge them into one feature.
 |---|---|
 | Auto-provision the Dremio `admin123` user (bootstrap REST) | **Build** |
 | Auto-add the Dremio `nessie` source (catalog API) | **Build** |
-| Auto-submit the Dremio browser login (Chrome/Edge automation) | **Build** — Windows only, with fallback |
+| Auto-submit the Dremio and MinIO browser logins (Chrome/Edge automation) | **Build** — Windows only, with fallback |
 | Overridable Dremio password in an untracked `.env` | **Build** |
 | Auto-run the notebook (`nbconvert --execute`) | **Rejected** — a manual `Run All` is safer; an auto-run can add runs and move `champion` |
 | Landing page for the four UIs | **Rejected** — out of scope; the launcher already opens the tabs |
@@ -369,7 +369,7 @@ Accepted behaviour:
 - `Start Demo.bat` calls the bootstrap after Dremio answers on 9047 and **before** the browser tabs open, so the UI never races the API.
 - The bootstrap logs in first; if `admin123` already answers, nothing is created. If no user exists, it calls the first-user endpoint once.
 - The Nessie source is created only when `catalog/by-path/nessie` returns 404, so a second start never duplicates it.
-- `Start Demo.bat` then runs `setup/dremio_autologin.ps1` (step `[3c/5]`): it drives the real login form in a dedicated Chrome/Edge profile under `%LOCALAPPDATA%\LakehouseDemo\browser-profile`. On failure it exits non-zero and the launcher opens the normal login tab.
+- `Start Demo.bat` then runs `setup/dremio_autologin.ps1` (step `[3c/5]` for Dremio, `[3d/5]` with `-Target minio` for MinIO): it drives the real login forms in a dedicated Chrome/Edge profile under `%LOCALAPPDATA%\LakehouseDemo\browser-profile`. On failure it exits non-zero and the launcher opens the normal login tab.
 - Credentials are `admin123` / `admin123`, mirrored into `.env` (`DREMIO_USER`, `DREMIO_PASSWORD`) so one file answers both Dremio and Tableau. `.env` stays untracked; values already in it win.
 - If `admin123` exists with a different password than `.env` holds, the bootstrap prints a warning and exits without changing anything. Recovery is setting `DREMIO_PASSWORD` or running `Reset Demo.bat`.
 
@@ -382,7 +382,7 @@ Implementation notes, verified live against Dremio 26.0.5 on 2026-11-23:
 - The Nessie config keys come from `GET /api/v3/source/type/NESSIE`: `nessieEndpoint`, `nessieAuthType: NONE`, `storageProvider: AWS`, `awsRootPath: warehouse`, `credentialType: ACCESS_KEY`, `awsAccessKey`, `awsAccessSecret`, `secure: false`, `propertyList`. It is `awsRootPath`, **not** `rootPath`.
 - Verified end to end on clean volumes: bootstrap -> ingestion -> `SELECT COUNT(*) FROM nessie.lakehouse.churn_features` returned **2,500** through the auto-created source.
 
-Still manual afterwards: one `Run All` click for MLflow, Tableau's Dremio password prompt, and the one-time Tableau driver copy. On Windows the Dremio UI login is automated by `setup/dremio_autologin.ps1`; on macOS/Linux there is no launcher, so it stays manual. Tableau cannot be automated: its password is tied to the local user's saved credentials.
+Still manual afterwards: one `Run All` click for MLflow, Tableau's Dremio password prompt, and the one-time Tableau driver copy. On Windows the Dremio and MinIO UI logins are automated by `setup/dremio_autologin.ps1`; on macOS/Linux there is no launcher, so they stay manual. Tableau cannot be automated: its password is tied to the local user's saved credentials.
 
 ### Vault (service to service, built 2026-11-27)
 
@@ -418,7 +418,7 @@ Before claiming a change works:
 2. Core endpoints return 200.
 3. Nessie main matches `state/ingest_summary.json` after ingestion.
 3b. `vault-init`, `minio-provision` and both `*-creds` sidecars exit 0; each service's AppRole reads only its own path and is denied a write; each MinIO user reaches only its own bucket; a Spark/MLflow S3 read succeeds with the rendered keys.
-3c. `Start Demo.bat` prints `Dremio signed in.`; if the demo browser is blocked it still opens the normal login tab instead of aborting the start.
+3c. `Start Demo.bat` prints `Dremio signed in.` and `MinIO signed in.`; if the demo browser is blocked it still opens the normal login tabs instead of aborting the start.
 4. Dremio returns the expected 2,500 rows.
 5. MLflow has the expected runs, models, and champion alias.
 6. Tableau workbook opens against Dremio.
@@ -434,7 +434,7 @@ Do not claim a fresh 16 GB machine or a clean-machine end-to-end run is verified
 Everyone here works through an AI agent, so these rules are written for the agent to follow:
 
 - Run `git pull --ff-only` before editing. If a push is rejected, pull and rebase/merge; **never force-push `main`**.
-- These files implement auto-provisioning and must not be deleted, reverted, or "cleaned up": `setup/dremio_bootstrap.ps1`, `setup/dremio_autologin.ps1`, `setup/vault_init.sh`, `setup/vault_fetch.sh`, `setup/minio_provision.sh`, the `[3b/5]` and `[3c/5]` calls in `Start Demo.bat`, and the `vault*` / `*-creds` services in `docker-compose.yml`.
+- These files implement auto-provisioning and must not be deleted, reverted, or "cleaned up": `setup/dremio_bootstrap.ps1`, `setup/dremio_autologin.ps1`, `setup/vault_init.sh`, `setup/vault_fetch.sh`, `setup/minio_provision.sh`, the `[3b/5]`, `[3c/5]` and `[3d/5]` calls in `Start Demo.bat`, and the `vault*` / `*-creds` services in `docker-compose.yml`.
 - A stale local copy can make these look absent. Verify against the remote before rewriting anything: `git show origin/main:setup/dremio_bootstrap.ps1`.
 - If a task seems to require removing them, stop and ask — that would regress the teacher-requested autologin and the Vault work.
 - After pushing, confirm they survived: `git log --oneline -- setup/ "Start Demo.bat"`.
@@ -447,6 +447,6 @@ Everyone here works through an AI agent, so these rules are written for the agen
 - Repo: public.
 - Stack: **not running** as of 2026-12-03 (Docker Desktop stopped). Never assume containers or volumes exist; start with `Start Demo.bat` or `docker compose --profile dremio up -d --build`.
 - ZIP: not present; the public repo is the complete clone source.
-- Autologin: Dremio provisioning **implemented and verified** 2026-11-23 (admin123 user, Nessie source, `.env` password, launcher step `[3b/5]`). Browser sign-in **added** 2026-12-03 via `setup/dremio_autologin.ps1` (`[3c/5]`); its fill/submit logic is tested headlessly, but the full Dremio run was not repeated because Docker was stopped. Notebook auto-run and the landing page were rejected.
+- Autologin: Dremio provisioning **implemented and verified** 2026-11-23 (admin123 user, Nessie source, `.env` password, launcher step `[3b/5]`). Browser sign-in for Dremio and MinIO **added** 2026-12-03 via `setup/dremio_autologin.ps1` (`[3c/5]`, `[3d/5]`); its fill/submit logic is tested headlessly, but the full run was not repeated because Docker was stopped. Notebook auto-run and the landing page were rejected.
 - Vault: dev-mode container with **one identity per service** (policy + AppRole + fetch sidecar) and **one bucket-scoped MinIO user per service** (`nessie-svc`, `mlflow-svc`) **implemented and verified** 2026-11-27 (see "Vault" above). MinIO's own root login is still the Compose default pair (`minioadmin`/`minioadmin`, overridable in `.env`); token renewal, rotation and revocation stay the production story.
 - Stack state after the service-to-service work: all eleven compose services settled, MinIO holds exactly two non-root users (`nessie-svc` limited to `warehouse`, `mlflow-svc` limited to `mlflow`), Nessie main unchanged at `640214d2...`, MLflow at 4 runs with `churn_classifier@champion` = version 3 (run `aa456c61...`, ROC AUC 0.7995). Nine Docker volumes exist; `Reset Demo.bat` / `down -v` clears all of them. An audit the same day removed one stale `lakehouse-exact_vault-creds` volume left over from the earlier shared-file design, so the running stack now matches the documented nine.

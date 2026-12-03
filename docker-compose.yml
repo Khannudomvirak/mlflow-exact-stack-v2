@@ -47,7 +47,7 @@ services:
       VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN_ID:-lakehouse-dev-root}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      SERVICES: nessie mlflow
+      SERVICES: nessie mlflow dremio
       TOKEN_TTL: 1h
       SEED_ROOT: /s3seed
     entrypoint: ["/bin/sh", "/vault-init.sh"]
@@ -55,6 +55,7 @@ services:
       - ./setup/vault_init.sh:/vault-init.sh:ro
       - approle-nessie:/approle/nessie
       - approle-mlflow:/approle/mlflow
+      - approle-dremio:/approle/dremio
       - s3seed:/s3seed
     restart: "no"
 
@@ -124,6 +125,7 @@ services:
     entrypoint: ["/bin/sh", "/minio-provision.sh"]
     volumes:
       - ./setup/minio_provision.sh:/minio-provision.sh:ro
+      - ./setup/temp_creds_demo.sh:/temp-creds-demo.sh:ro
       - s3seed:/s3seed:ro
     restart: "no"
 
@@ -171,6 +173,31 @@ services:
       - ./setup/vault_fetch.sh:/vault-fetch.sh:ro
       - approle-mlflow:/approle:ro
       - s3-creds-mlflow:/credentials
+    restart: "no"
+
+  # Dremio reads the same `warehouse` bucket through its Nessie source, so it
+  # gets the same treatment as the other two: its own AppRole and its own key.
+  # Its MinIO user is read-only (see minio_provision.sh), because Dremio only
+  # ever reads those tables - Spark commits them.
+  dremio-creds:
+    image: hashicorp/vault:2.2.2
+    user: "0:0"
+    depends_on:
+      vault-init:
+        condition: service_completed_successfully
+      minio-provision:
+        condition: service_completed_successfully
+    environment:
+      VAULT_ADDR: http://vault:8200
+      SERVICE: dremio
+      APPROLE_DIR: /approle
+      CREDS_FILE: /credentials/s3.env
+      SECRET_PATH: secret/lakehouse/s3/dremio
+    entrypoint: ["/bin/sh", "/vault-fetch.sh"]
+    volumes:
+      - ./setup/vault_fetch.sh:/vault-fetch.sh:ro
+      - approle-dremio:/approle:ro
+      - s3-creds-dremio:/credentials
     restart: "no"
 
   # -------------------------------------------------------------- Catalog
@@ -326,6 +353,8 @@ volumes:
   s3seed:
   s3-creds-nessie:
   s3-creds-mlflow:
+  approle-dremio:
+  s3-creds-dremio:
   minio-data:
   nessie-data:
   mlflow-data:

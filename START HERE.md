@@ -38,7 +38,7 @@ It starts Vault, MinIO, Nessie, MLflow, Spark/Jupyter, and Dremio, loads the two
 
 Buckets: `warehouse` for Iceberg data and `mlflow` for MLflow artifacts. These are local demo credentials only.
 
-You never put this password anywhere: a one-shot `vault-init` step stores it in Vault (`secret/lakehouse/minio`), then gives Nessie and MLflow one Vault identity each. A small sidecar logs in as that service and renders only its own keys, and each service also gets its own MinIO user locked to a single bucket (`nessie-svc` on `warehouse`, `mlflow-svc` on `mlflow`). Nothing to set up - see `README.md` for the commands that show it.
+You never put this password anywhere: a one-shot `vault-init` step stores it in Vault (`secret/lakehouse/minio`), then gives Nessie, MLflow and Dremio one Vault identity each. A small sidecar logs in as that service and renders only its own keys, and each service also gets its own MinIO user locked to a single bucket (`nessie-svc` and `dremio-svc` on `warehouse`, `mlflow-svc` on `mlflow`, and Dremio's is read-only). Nothing to set up - see `README.md` for the commands that show it.
 
 ## 4. MLflow: create the two runs
 
@@ -73,8 +73,7 @@ Manual fallback, only if the console says `Provisioning skipped` or an existing 
    - Storage: **AWS**
    - AWS root path: `warehouse` (the field already shows `s3://`; do **not** add a leading slash, or it becomes `s3:///warehouse`)
    - Authentication method: **AWS Access Key**
-   - AWS access key: `minioadmin`
-   - AWS access secret: `minioadmin`
+   - AWS access key / secret: Dremio's own pair, not the MinIO root one. Print it with `docker compose run --rm --no-deps --entrypoint sh dremio-creds -c 'cat /credentials/s3.env'` (`S3_ACCESS_KEY` / `S3_SECRET_KEY`, user `dremio-svc`).
    - Other: add `fs.s3a.path.style.access=true`, `fs.s3a.endpoint=minio:9000`, `dremio.s3.compat=true`; uncheck **Encrypt connection**.
 3. Run:
 

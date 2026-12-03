@@ -82,10 +82,48 @@ if (-not $password) {
     $chosenHere = $true
 }
 
-$awsKey = $envValues['MINIO_ROOT_USER']
-if (-not $awsKey) { $awsKey = 'minioadmin' }
-$awsSecret = $envValues['MINIO_ROOT_PASSWORD']
-if (-not $awsSecret) { $awsSecret = 'minioadmin' }
+# The Nessie source does not use MinIO's root pair any more. Dremio is a Vault
+# consumer like Nessie and MLflow: the `dremio-creds` sidecar logs in with the
+# `dremio` AppRole and renders `dremio-svc`, whose MinIO user is read-only on
+# `warehouse`. That file is the only place the key exists, so ask the sidecar for
+# it (re-running the fetch keeps the value current after a Vault restart).
+function Get-DremioS3Keys {
+    $keys = @{}
+    Push-Location $projectRoot
+    # Compose prints its progress on stderr. Under 'Stop' PowerShell turns a
+    # native command's stderr write into a terminating error, so relax it just
+    # for this call and rely on the exit code instead.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & docker compose run --rm --no-deps --entrypoint sh `
+            dremio-creds -c '/vault-fetch.sh >/dev/null && cat /credentials/s3.env' 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Note "docker compose run dremio-creds failed (exit $LASTEXITCODE)."
+        }
+        foreach ($line in $output) {
+            $text = "$line".Trim()
+            if ($text -match '^S3_ACCESS_KEY=(.+)$') { $keys['key'] = $matches[1].Trim() }
+            if ($text -match '^S3_SECRET_KEY=(.+)$') { $keys['secret'] = $matches[1].Trim() }
+        }
+    } catch {
+        Write-Note "Could not run the dremio-creds sidecar: $($_.Exception.Message)"
+    } finally {
+        $ErrorActionPreference = $previousPreference
+        Pop-Location
+    }
+
+    if (-not $keys['key'] -or -not $keys['secret']) {
+        # Last resort: the bootstrap pair still works, but it is the one identity
+        # this change removes, so say so loudly rather than silently reverting.
+        Write-Note "No Vault key for Dremio - falling back to the MinIO root pair."
+        $keys['key'] = $envValues['MINIO_ROOT_USER']
+        if (-not $keys['key']) { $keys['key'] = 'minioadmin' }
+        $keys['secret'] = $envValues['MINIO_ROOT_PASSWORD']
+        if (-not $keys['secret']) { $keys['secret'] = 'minioadmin' }
+    }
+    return $keys
+}
 
 # --- wait for the REST API, not just the open port ---------------------------
 # The port opens and the server answers HTTP well before it can accept writes;
@@ -168,9 +206,10 @@ if (-not $token) {
 $headers = @{ Authorization = "_dremio$token" }
 
 $sourceExists = $false
+$existingSource = $null
 try {
-    Invoke-RestMethod -Method Get -Uri "$baseUri/api/v3/catalog/by-path/nessie" `
-        -Headers $headers -TimeoutSec 30 | Out-Null
+    $existingSource = Invoke-RestMethod -Method Get -Uri "$baseUri/api/v3/catalog/by-path/nessie" `
+        -Headers $headers -TimeoutSec 30
     $sourceExists = $true
 } catch {
     $status = Get-HttpStatus $_
@@ -180,9 +219,28 @@ try {
     }
 }
 
+$s3 = Get-DremioS3Keys
+$awsKey = $s3['key']
+$awsSecret = $s3['secret']
+
 if ($sourceExists) {
-    Write-Note "The Nessie source already exists - nothing to do."
-    exit 0
+    # A stack created before Dremio had its own identity still carries the root
+    # pair in this source. Compare, and only touch it when it is actually wrong.
+    if ($existingSource.config.awsAccessKey -eq $awsKey) {
+        Write-Note "The Nessie source already exists and already uses Dremio's own key - nothing to do."
+        exit 0
+    }
+    Write-Note "The Nessie source still uses the old key - recreating it with '$awsKey'."
+    try {
+        Invoke-RestMethod -Method Delete -Uri "$baseUri/api/v3/catalog/$($existingSource.id)" `
+            -Headers $headers -TimeoutSec 120 | Out-Null
+    } catch {
+        $status = Get-HttpStatus $_
+        Write-Note "Could not remove the old source (HTTP $status) - leaving it alone."
+        Write-Note "Run Reset Demo.bat to rebuild it with Dremio's own key."
+        exit 0
+    }
+    $sourceExists = $false
 }
 
 $payload = @{

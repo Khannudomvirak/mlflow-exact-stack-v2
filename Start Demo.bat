@@ -104,6 +104,7 @@ if "%MINIO_AUTO%"=="1" (
   start "" http://localhost:9001
 )
 start "" http://localhost:19120/api/v2/trees/main
+start "" http://localhost:8200/ui
 if "%DREMIO_AUTO%"=="1" (
   echo       Dremio is already open and signed in.
 ) else (
@@ -126,8 +127,11 @@ if "%MINIO_AUTO%"=="1" (
 ) else (
   echo   MinIO: http://localhost:9001 - login minioadmin / minioadmin
 )
-  echo   Vault: http://localhost:8200 - dev mode, token lakehouse-dev-root
-  echo          The MinIO keys live in secret/lakehouse/minio (see README.md).
+echo   Vault: http://localhost:8200/ui - dev mode, token lakehouse-dev-root
+echo          Identities: Access control, Auth methods, approle - nessie / mlflow / dremio
+echo          Secrets:    secret/lakehouse/s3/nessie, mlflow, dremio - one path each
+echo          Dremio reads the warehouse with a read-only key; no workload uses the root pair.
+echo          Temporary credential (STS): docker compose run --rm --no-deps --entrypoint sh minio-provision /temp-creds-demo.sh
 echo   4. Dremio: http://localhost:9047 - admin123 and the Nessie source are ready.
 if "%DREMIO_AUTO%"=="1" (
   echo        The demo browser is already signed in as admin123.

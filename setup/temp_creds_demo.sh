@@ -8,7 +8,10 @@
 # Run it on a live stack (read-only towards your data, it only lists):
 #   docker compose run --rm --no-deps --entrypoint sh minio-provision /temp-creds-demo.sh
 #
-# The credential expires 15 minutes from now; override with e.g. TTL="2 minutes".
+# The credential expires 20 minutes from now; override with e.g. TTL="30 minutes".
+# MinIO rejects any expiry under 15 minutes (and rounds down), so 20 leaves a
+# margin: an exact "+15 minutes" is refused with "invalid service account
+# expiration" once a second has passed.
 set -eu
 
 : "${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}"
@@ -16,7 +19,7 @@ set -eu
 
 ENDPOINT="${MINIO_ENDPOINT:-http://minio:9000}"
 SEED_DIR="${SEED_DIR:-/s3seed}"
-TTL="${TTL:-15 minutes}"
+TTL="${TTL:-20 minutes}"
 
 export MC_CONFIG_DIR=/tmp/.mc
 mkdir -p "$MC_CONFIG_DIR"
@@ -46,7 +49,13 @@ mc ls nessie
 echo
 echo "2. it is exchanged for a credential that expires in $TTL"
 EXPIRY=$(date -u -d "+$TTL" +%Y-%m-%dT%H:%M:%SZ)
-json=$(mc --json admin user svcacct add local "$ACCESS_KEY" --expiry "$EXPIRY")
+# Capture the failure instead of dying silently: `set -e` would otherwise exit
+# the whole demo on one rejected call with nothing on screen.
+if ! json=$(mc --json admin user svcacct add local "$ACCESS_KEY" --expiry "$EXPIRY" 2>&1); then
+  echo "   could not issue a temporary credential:" >&2
+  echo "   $json" >&2
+  exit 1
+fi
 TMP_AK=${json#*\"accessKey\":\"}
 TMP_AK=${TMP_AK%%\"*}
 TMP_SK=${json#*\"secretKey\":\"}
@@ -54,7 +63,7 @@ TMP_SK=${TMP_SK%%\"*}
 EXPIRES=${json#*\"expiration\":\"}
 EXPIRES=${EXPIRES%%\"*}
 if [ -z "$TMP_AK" ] || [ -z "$TMP_SK" ]; then
-  echo "   could not issue a temporary credential:" >&2
+  echo "   the reply held no credential:" >&2
   echo "   $json" >&2
   exit 1
 fi

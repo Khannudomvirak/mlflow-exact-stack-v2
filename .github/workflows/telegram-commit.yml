@@ -56,7 +56,6 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
-          COMMIT_URL: ${{ github.event.head_commit.url }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "::warning::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets are not set - skipping."
@@ -71,13 +70,13 @@ jobs:
           # Telegram caps a message at 4096 chars; keep some headroom.
           MSG=$(printf '%s' "$COMMIT_MSG" | head -c 1500)
 
-          TEXT=$(printf '\xF0\x9F\x94\xA8 %s\n\n%s\n\n%s' \
-            "$CREDIT" "$MSG" "$COMMIT_URL")
+          TEXT=$(printf '\xF0\x9F\x94\xA8 %s\n\n%s' \
+            "$CREDIT" "$MSG")
 
           PAYLOAD=$(jq -n \
             --arg chat "$TELEGRAM_CHAT_ID" \
             --arg text "$TEXT" \
-            '{chat_id: $chat, text: $text, disable_web_page_preview: false}')
+            '{chat_id: $chat, text: $text}')
 
           curl -sS --fail-with-body -X POST \
             "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \

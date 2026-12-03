@@ -460,6 +460,7 @@ Do not claim a fresh 16 GB machine or a clean-machine end-to-end run is verified
 Everyone here works through an AI agent, so these rules are written for the agent to follow:
 
 - Run `git pull --ff-only` before editing. If a push is rejected, pull and rebase/merge; **never force-push `main`**.
+- Pushing to `main` runs `.github/workflows/telegram-commit.yml`, which posts the commit body to the team's Telegram group (needs the `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets). To test the bot, dispatch `.github/workflows/telegram-send.yml` with a `message` input - never a throwaway commit.
 - **No AI attribution in commit messages.** No `Co-Authored-By` trailer, no "Generated with ..." line, no emoji signature. Every commit body is quoted into the team's Telegram group, so a tool signature is noise the whole class reads. Write the message as the author would.
 - These files implement auto-provisioning and must not be deleted, reverted, or "cleaned up": `setup/dremio_bootstrap.ps1`, `setup/dremio_autologin.ps1`, `setup/vault_init.sh`, `setup/vault_fetch.sh`, `setup/minio_provision.sh`, the `[3b/5]`, `[3c/5]` and `[3d/5]` calls in `Start Demo.bat`, and the `vault*` / `*-creds` services in `docker-compose.yml`.
 - A stale local copy can make these look absent. Verify against the remote before rewriting anything: `git show origin/main:setup/dremio_bootstrap.ps1`.

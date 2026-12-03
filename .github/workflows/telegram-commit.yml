@@ -75,7 +75,7 @@ jobs:
             printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
           }
 
-          TEXT=$(printf '<b>%s:</b>\n<pre>%s</pre>' \
+          TEXT=$(printf '<b>%s:</b>\n<blockquote>%s</blockquote>' \
             "$(escape_html "$CREDIT")" "$(escape_html "$MSG")")
 
           PAYLOAD=$(jq -n \

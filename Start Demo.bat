@@ -48,6 +48,15 @@ echo [3b/5] Creating the Dremio admin123 user and the Nessie source...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup\dremio_bootstrap.ps1"
 if errorlevel 1 echo       Provisioning skipped - set Dremio up by hand (see README.md).
 
+echo [3c/5] Signing in to Dremio in the demo browser...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup\dremio_autologin.ps1"
+if errorlevel 1 (
+  set "DREMIO_AUTO=0"
+  echo       Autologin unavailable - the Dremio tab will ask for admin123.
+) else (
+  set "DREMIO_AUTO=1"
+)
+
 powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:11434/api/tags | Out-Null; exit 0 } catch { exit 1 }"
 if errorlevel 1 (
   echo.
@@ -82,7 +91,11 @@ start "" http://localhost:5000
 start "" http://localhost:8888/lab/tree/notebooks/lakehouse_mlflow.ipynb
 start "" http://localhost:9001
 start "" http://localhost:19120/api/v2/trees/main
-start "" http://localhost:9047
+if "%DREMIO_AUTO%"=="1" (
+  echo       Dremio is already open and signed in.
+) else (
+  start "" http://localhost:9047
+)
 
 echo.
 echo The deck is not opened for you: double-click MLflow_Exact_Stack_V2_Presentation.pptx,
@@ -99,7 +112,11 @@ echo   MinIO: http://localhost:9001 - login minioadmin / minioadmin
   echo   Vault: http://localhost:8200 - dev mode, token lakehouse-dev-root
   echo          The MinIO keys live in secret/lakehouse/minio (see README.md).
 echo   4. Dremio: http://localhost:9047 - admin123 and the Nessie source are ready.
-echo        Log in as admin123 / admin123.
+if "%DREMIO_AUTO%"=="1" (
+  echo        The demo browser is already signed in as admin123.
+) else (
+  echo        Log in as admin123 / admin123.
+)
 echo        Query: SELECT * FROM nessie.lakehouse.churn_features LIMIT 20;
 echo   5. Tableau: open Tableau_Churn_Dashboard.twb (driver in Tableau Driver).
 echo        Use the same Dremio password (admin123); tick "Save password" to stop retyping.

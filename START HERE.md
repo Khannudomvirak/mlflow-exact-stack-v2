@@ -61,6 +61,8 @@ User and password are the same word: `admin123` clears Dremio's 8-character, one
 
 `Start Demo.bat` also creates the `nessie` source through the Dremio REST API, so there is no first-user screen and no source form to fill in. Running it a second time changes nothing.
 
+It then opens Dremio in a separate Chrome/Edge demo profile and signs in for you. If you see the login form instead, use `admin123` / `admin123`; autologin is a convenience and the launcher falls back cleanly. Tableau still asks for that password once.
+
 Manual fallback, only if the console says `Provisioning skipped` or an existing `admin123` uses a different password:
 
 1. Create the admin user with username `admin123`; choose your own password. This is not the MinIO password. Keep the username `admin123` - the Tableau workbook stores it.

@@ -115,10 +115,14 @@ docker compose --profile dremio up -d
 
 On Windows `Start Demo.bat` does this for you: `setup/dremio_bootstrap.ps1`
 creates the **`admin123`** user and the **Nessie** source through the Dremio REST
-API. Nothing is typed in the UI, and a second start creates nothing. Log in at
-`http://localhost:9047` as **`admin123`** / **`admin123`** - that is also the
-password Tableau asks for. Dremio requires 8+ characters with a digit, so
-`admin` alone is refused; set `DREMIO_PASSWORD` in `.env` to override it.
+API. Nothing is typed in the UI, and a second start creates nothing. It then runs
+`setup/dremio_autologin.ps1`, which opens a dedicated Chrome/Edge demo profile and
+submits the login form for you (launcher step `[3c/5]`). The profile lives in
+`%LOCALAPPDATA%\LakehouseDemo\browser-profile`, so later starts are already signed
+in. If automation fails, the launcher falls back to the normal login page; use
+**`admin123`** / **`admin123`** - that is also the password Tableau asks for.
+Dremio requires 8+ characters with a digit, so `admin` alone is refused; set
+`DREMIO_PASSWORD` in `.env` to override it. Tableau is still manual.
 
 The manual steps below are the fallback for macOS/Linux and for an existing
 `admin123` whose password differs from `.env`: create the first user with
@@ -379,6 +383,8 @@ MLflow Exact Stack V2/
 ├── notebooks/
 │   └── lakehouse_mlflow.ipynb  training, MLflow logging, champion alias, chart
 ├── state/ingest_summary.json   commit hashes + row counts from the last ingestion
+├── setup/dremio_bootstrap.ps1  idempotent Dremio user + Nessie source
+├── setup/dremio_autologin.ps1  Windows: sign in to Dremio in a demo browser
 ├── setup/vault_init.sh         seeds Vault KV, then one policy + AppRole per service
 ├── setup/vault_fetch.sh        per-service sidecar: AppRole login, renders only its keys
 ├── setup/minio_provision.sh    one bucket-scoped MinIO user per service, via mc

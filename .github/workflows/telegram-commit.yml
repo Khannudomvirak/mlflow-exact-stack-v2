@@ -70,13 +70,18 @@ jobs:
           # Telegram caps a message at 4096 chars; keep some headroom.
           MSG=$(printf '%s' "$COMMIT_MSG" | head -c 1500)
 
-          TEXT=$(printf '\xF0\x9F\x94\xA8 %s\n\n%s' \
-            "$CREDIT" "$MSG")
+          # Escape HTML so a commit message containing &, < or > stays valid.
+          escape_html() {
+            printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
+          }
+
+          TEXT=$(printf '<b>%s</b>\n<pre>%s</pre>' \
+            "$(escape_html "$CREDIT")" "$(escape_html "$MSG")")
 
           PAYLOAD=$(jq -n \
             --arg chat "$TELEGRAM_CHAT_ID" \
             --arg text "$TEXT" \
-            '{chat_id: $chat, text: $text}')
+            '{chat_id: $chat, text: $text, parse_mode: "HTML"}')
 
           curl -sS --fail-with-body -X POST \
             "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \

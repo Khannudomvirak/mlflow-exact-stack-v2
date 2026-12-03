@@ -425,6 +425,16 @@ Any V2 behavior change must update the synced artifacts: V2 README, `START HERE.
 
 Do not claim a fresh 16 GB machine or a clean-machine end-to-end run is verified; only the 8 GB laptop path has been tested. Do not claim the demo is one-click from zero: notebook **Run All**, the Tableau driver copy and Tableau's password prompt are still manual.
 
+## Contributing with AI agents
+
+Everyone here works through an AI agent, so these rules are written for the agent to follow:
+
+- Run `git pull --ff-only` before editing. If a push is rejected, pull and rebase/merge; **never force-push `main`**.
+- These files implement auto-provisioning and must not be deleted, reverted, or "cleaned up": `setup/dremio_bootstrap.ps1`, `setup/vault_init.sh`, `setup/vault_fetch.sh`, `setup/minio_provision.sh`, the `[3b/5]` bootstrap call in `Start Demo.bat`, and the `vault*` / `*-creds` services in `docker-compose.yml`.
+- A stale local copy can make these look absent. Verify against the remote before rewriting anything: `git show origin/main:setup/dremio_bootstrap.ps1`.
+- If a task seems to require removing them, stop and ask — that would regress the teacher-requested autologin and the Vault work.
+- After pushing, confirm they survived: `git log --oneline -- setup/ "Start Demo.bat"`.
+
 ## Current state
 
 - Presentation: recorded and done.

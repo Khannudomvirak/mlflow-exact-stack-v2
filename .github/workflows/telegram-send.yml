@@ -1,0 +1,40 @@
+name: Telegram send
+
+# Manual one-off message to the team group.
+# Actions tab -> Telegram send -> Run workflow, or:
+#   gh workflow run telegram-send.yml -f message="..."
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: Text to post
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send message
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::error::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets are not set."
+            exit 1
+          fi
+
+          # Plain text on purpose: no formatting means no escaping to get wrong.
+          PAYLOAD=$(jq -n \
+            --arg chat "$TELEGRAM_CHAT_ID" \
+            --arg text "$MESSAGE" \
+            '{chat_id: $chat, text: $text}')
+
+          curl -sS --fail-with-body -X POST \
+            "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            -H 'Content-Type: application/json' \
+            -d "$PAYLOAD"

@@ -420,6 +420,8 @@ MLflow Exact Stack V2/
 ├── Presentation_Script.md      readable speaker notes / talk track
 ├── Lakehouse_Explainer.png     one-image visual explainer
 ├── MLflow_Exact_Stack_V2_Presentation.pptx   the 8-slide V2 deck
+├── STS&Vault.pptx              the 9-slide service-to-service follow-up deck
+├── STS&Vault_Script.md         its speaker script, 5:00
 └── README.md
 ```
 

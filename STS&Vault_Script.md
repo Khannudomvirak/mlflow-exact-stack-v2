@@ -305,9 +305,9 @@ Yes — `Show STS.bat` on Windows, or the Compose command on slide 8. It takes a
 seconds and it is read-only.
 
 **"Where is the code?"**
-`github.com/ThearaGithub/mlflow-exact-stack-v2` — the deck and this script are in PR #7;
-the demo itself is `Show STS.bat` plus `setup/temp_creds_demo.sh`, which have been on
-`main` since the Vault week.
+`github.com/ThearaGithub/mlflow-exact-stack-v2` — the deck and this script are on `main`
+(merged 2026-12-05); the demo itself is `Show STS.bat` plus `setup/temp_creds_demo.sh`,
+which have been on `main` since the Vault week.
 
 ---
 

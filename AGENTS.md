@@ -86,6 +86,8 @@ Vault issues each service its own identity and credentials; MinIO stores files; 
   - `MLflow_Exact_Stack_V2_Presentation.pptx` — 8-slide deck; speaker notes are the original talk track, and slide 6 was added after the recording.
   - `Vault_Week_Summary_Presentation.pptx` — 8-slide recap of the Vault week, closing on a Thank You slide.
   - `Vault_Week_Summary_Script.md` — speaker script for that recap deck: 8 slides, 4:00, with Q&A answers.
+  - `STS&Vault.pptx` — 9-slide deck for the service-to-service follow-up: identity (Vault) plus the temporary credential.
+  - `STS&Vault_Script.md` — speaker script for that deck: 5:00, four speakers, with Q&A answers.
   - `README.md` — technical reference.
   - `AGENTS.md` — this file.
 
@@ -293,6 +295,7 @@ Restart Tableau, open `Tableau_Churn_Dashboard.twb`, enter the Dremio `admin123`
 - Visual explainer: `Lakehouse_Explainer.png`.
 - Slide 8 is the Q&A prep.
 - `Vault_Week_Summary_Presentation.pptx` + `Vault_Week_Summary_Script.md` are the separate week recap, not the graded deck: same theme, 8 slides, 4:00 across four speakers, ending on a Thank You slide.
+- `STS&Vault.pptx` + `STS&Vault_Script.md` are the follow-up to that recap (merged 2026-12-05, PR #7): 9 slides, 5:00 across the same four speakers, covering identity (Vault) plus lifetime (the temporary credential) and ending on Q&A answers. Its facts are pinned to the current demo: three consumers, 20-minute expiry, MinIO's 15-minute floor, "not AWS STS". If `setup/temp_creds_demo.sh` changes, change this script and deck with it.
 - Slide 6 (`05 · SECURITY`, "Who is allowed to read what") is the dedicated Vault slide: three cards (identity per service, read only its own secret, own bucket and user) plus a verified-live banner. It was added after the recorded talk, so it exists in the deck and script but not in the original video. Vault also appears on slide 4 (re-measured numbers and a memory row) and in the notes of slides 2, 3, 4, 6, 7 and 8. Keep all of it in step with `Presentation_Script.md`.
 
 Speaker order and timings:

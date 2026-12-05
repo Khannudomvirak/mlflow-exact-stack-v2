@@ -14,6 +14,8 @@ The presentation has been recorded and is complete. Treat the current demo as th
 
 The active session runs from `C:\Theara\YEAR 3\SEMESTER 1\PP`, not from `PP\Data Lakehouse` (moved 2026-11-22). The repo is reached as `Data Lakehouse/MLflow Exact Stack V2`. Moving a session only changes its directory pointer; no files or history are copied.
 
+This repo's `AGENTS.md` is the **only** one. Do not create or keep a second copy at the workspace root `PP\` - it is outside the repo, never commits, and goes stale. If an init/setup step offers to write `PP\AGENTS.md`, update this file instead.
+
 ## Current public repo
 
 - Repository: <https://github.com/ThearaGithub/mlflow-exact-stack-v2>

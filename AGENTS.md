@@ -19,7 +19,7 @@ The active session runs from `C:\Theara\YEAR 3\SEMESTER 1\PP`, not from `PP\Data
 - Repository: <https://github.com/ThearaGithub/mlflow-exact-stack-v2>
 - Visibility: public
 - Branch: `main`
-- The repo contains the **complete V2 folder**: 41 tracked files on `main` at `a5fdb4c`, including the Dremio JDBC jar, runtime state, generated chart, deck, script, explainer, workbook, the Vault setup scripts, `.gitattributes`, and `AGENTS.md`.
+- The repo contains the **complete V2 folder**: 43 tracked files on `main` at `2cd11cb`, including the Dremio JDBC jar, runtime state, generated chart, decks, scripts, explainer, workbook, the Vault setup scripts, `.gitattributes`, and `AGENTS.md`.
 - The repo is the source of truth for the V2 demo. Clone it with:
 
 ```bash
@@ -46,8 +46,9 @@ The public repo includes a third-party Dremio JDBC jar. The user explicitly acce
 
 All earlier work is merged into `main`; only `main` exists locally and on `origin`. Do not assume any PR is still open — check `git log` or GitHub.
 
-- Merged: `fix/launcher-ollama-probe` (#1), `feat/vault-minio-secrets` (#2), `fix/docker-desktop-path` (#3), `docs/agents-pr-status`, and `feat/vault-service-identities`.
+- Merged: `fix/launcher-ollama-probe` (#1), `feat/vault-minio-secrets` (#2), `fix/docker-desktop-path` (#3), `docs/agents-pr-status`, `feat/vault-service-identities` (#4), `docs/vault-week-summary` (#5), and `feat/sts-vault-deck` (#7, merged 2026-12-05). PR #6 (`docs/agents-current-state`) was **closed unmerged** as superseded, not merged.
 - PRs originated from the `Khannudomvirak` fork into `ThearaGithub/mlflow-exact-stack-v2` `main`. There is no `gh` CLI: PR bodies go through the REST API with a token taken from `git credential fill`.
+- **History was rewritten on 2026-12-05** (author emails corrected, Codebuff trailers removed) and force-pushed with the user's approval. Hashes before `2cd11cb` no longer match `main`. Old hashes still render because GitHub keeps `refs/pull/*/head` and the fork permanently; that residue is expected and cannot be fixed from this repo — do not rewrite history again to chase it.
 
 ## One-sentence mental model
 
@@ -333,6 +334,7 @@ Plain-language answer if asked what the project is:
 ## Invariants and gotchas
 
 - Versions are pinned deliberately: Spark 3.5.9, Iceberg 1.11.0, Nessie 0.109.0, MLflow 3.17.2, Dremio 26.0.5, plus MinIO/aws-cli digests. Do not bump casually.
+- Dremio is behind the `dremio` Compose profile. Plain `docker compose config` reports **11 services and 10 volumes**; add `--profile dremio` to get **12 and 11** (it adds `dremio` and `dremio-data`). `Start Demo.bat` and `Reset Demo.bat` already pass the profile — do not "fix" the supposedly missing service.
 - `Start Demo.bat` skips ingestion only when Nessie's `main` commit matches `state/ingest_summary.json`. This preserves an existing demo.
 - The launcher does **not** execute the notebook.
 - On a preserved stack, do not click **Run All** unless a live run is intentional; it adds model versions and may move `champion`.
@@ -466,7 +468,7 @@ Do not claim a fresh 16 GB machine or a clean-machine end-to-end run is verified
 
 Everyone here works through an AI agent, so these rules are written for the agent to follow:
 
-- Run `git pull --ff-only` before editing. If a push is rejected, pull and rebase/merge; **never force-push `main`**.
+- Run `git pull --ff-only` before editing. If a push is rejected, pull and rebase/merge; **never force-push `main`**. The single exception was the user-approved 2026-12-05 history rewrite; do not treat it as precedent.
 - Pushing to `main` runs `.github/workflows/telegram-commit.yml`, which posts the commit body to the team's Telegram group (needs the `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets). To test the bot, dispatch `.github/workflows/telegram-send.yml` with a `message` input - never a throwaway commit.
 - **No AI attribution in commit messages.** No `Co-Authored-By` trailer, no "Generated with ..." line, no emoji signature. Every commit body is quoted into the team's Telegram group, so a tool signature is noise the whole class reads. Write the message as the author would.
 - These files implement auto-provisioning and must not be deleted, reverted, or "cleaned up": `setup/dremio_bootstrap.ps1`, `setup/dremio_autologin.ps1`, `setup/vault_init.sh`, `setup/vault_fetch.sh`, `setup/minio_provision.sh`, `setup/temp_creds_demo.sh`, `Show STS.bat`, the `[3b/5]`, `[3c/5]` and `[3d/5]` calls in `Start Demo.bat`, and the `vault*` / `*-creds` services in `docker-compose.yml`.
@@ -478,8 +480,8 @@ Everyone here works through an AI agent, so these rules are written for the agen
 
 - Presentation: recorded and done.
 - Working directory: session moved to `C:\Theara\YEAR 3\SEMESTER 1\PP`; repo at `Data Lakehouse\MLflow Exact Stack V2`.
-- Local repo: `main` tracks `origin/main` at `a5fdb4c` (41 tracked files); all earlier branches and PRs are merged, so only `main` remains. `.env` and local session summaries stay untracked; `derby.log` and `metastore_db/` are disposable Spark leftovers.
-- **Uncommitted as of 2026-12-05:** `notebooks/lakehouse_mlflow.ipynb` (the last cell now scores only customers that arrived after the training commit, plus refreshed Run All outputs) and `state/ingest_summary.json` (the last ingestion wrote `e19afd12...` for 2,000 rows and `59f3f1fd...` for 2,500; the committed values were `4b49daf2...`/`eedde710...`). Do not "fix" these by checking them out.
+- Local repo: `main` tracks `origin/main` at `2cd11cb` (43 tracked files); all earlier branches and PRs are merged or closed, so only `main` remains. `.env` and local session summaries stay untracked; `derby.log` and `metastore_db/` are disposable Spark leftovers.
+- History: rewritten once on 2026-12-05 to fix commit authors and strip Codebuff trailers; every commit now belongs to `ThearaGithub` or `Khannudomvirak`. Old commits referenced in PR pages still exist under `refs/pull/*` — that is server-side and permanent. A clone showing the old authors or Codebuff text is simply stale: `git fetch origin && git reset --hard origin/main`.
 - Repo: public.
 - Stack: **not running** as of 2026-12-05 (`docker info` cannot reach Docker Desktop). The last full run was 2026-12-03 with all twelve services up and the one-shots exited 0; that day `vault` was restarted on purpose to exercise the in-memory wipe and re-seeded all three keys.
 - ZIP: not present; the public repo is the complete clone source.

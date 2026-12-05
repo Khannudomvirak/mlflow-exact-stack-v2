@@ -19,7 +19,7 @@ The active session runs from `C:\Theara\YEAR 3\SEMESTER 1\PP`, not from `PP\Data
 - Repository: <https://github.com/ThearaGithub/mlflow-exact-stack-v2>
 - Visibility: public
 - Branch: `main`
-- The repo contains the **complete V2 folder**: 43 tracked files on `main` at `2cd11cb`, including the Dremio JDBC jar, runtime state, generated chart, decks, scripts, explainer, workbook, the Vault setup scripts, `.gitattributes`, and `AGENTS.md`.
+- The repo contains the **complete V2 folder**: 43 tracked files on `main`, including the Dremio JDBC jar, runtime state, generated chart, decks, scripts, explainer, workbook, the Vault setup scripts, `.gitattributes`, and `AGENTS.md`.
 - The repo is the source of truth for the V2 demo. Clone it with:
 
 ```bash
@@ -48,7 +48,7 @@ All earlier work is merged into `main`; only `main` exists locally and on `origi
 
 - Merged: `fix/launcher-ollama-probe` (#1), `feat/vault-minio-secrets` (#2), `fix/docker-desktop-path` (#3), `docs/agents-pr-status`, `feat/vault-service-identities` (#4), `docs/vault-week-summary` (#5), and `feat/sts-vault-deck` (#7, merged 2026-12-05). PR #6 (`docs/agents-current-state`) was **closed unmerged** as superseded, not merged.
 - PRs originated from the `Khannudomvirak` fork into `ThearaGithub/mlflow-exact-stack-v2` `main`. There is no `gh` CLI: PR bodies go through the REST API with a token taken from `git credential fill`.
-- **History was rewritten on 2026-12-05** (author emails corrected, Codebuff trailers removed) and force-pushed with the user's approval. Hashes before `2cd11cb` no longer match `main`. Old hashes still render because GitHub keeps `refs/pull/*/head` and the fork permanently; that residue is expected and cannot be fixed from this repo — do not rewrite history again to chase it.
+- **History was rewritten on 2026-12-05** (author emails corrected, Codebuff trailers removed) and force-pushed with the user's approval. Hashes from before that rewrite no longer match `main`. Old hashes still render because GitHub keeps `refs/pull/*/head` and the fork permanently; that residue is expected and cannot be fixed from this repo - do not rewrite history again to chase it.
 
 ## One-sentence mental model
 
@@ -480,7 +480,7 @@ Everyone here works through an AI agent, so these rules are written for the agen
 
 - Presentation: recorded and done.
 - Working directory: session moved to `C:\Theara\YEAR 3\SEMESTER 1\PP`; repo at `Data Lakehouse\MLflow Exact Stack V2`.
-- Local repo: `main` tracks `origin/main` at `2cd11cb` (43 tracked files); all earlier branches and PRs are merged or closed, so only `main` remains. `.env` and local session summaries stay untracked; `derby.log` and `metastore_db/` are disposable Spark leftovers.
+- Local repo: `main` tracks `origin/main` (43 tracked files); all earlier branches and PRs are merged or closed, so only `main` remains. `.env` and local session summaries stay untracked; `derby.log` and `metastore_db/` are disposable Spark leftovers.
 - History: rewritten once on 2026-12-05 to fix commit authors and strip Codebuff trailers; every commit now belongs to `ThearaGithub` or `Khannudomvirak`. Old commits referenced in PR pages still exist under `refs/pull/*` — that is server-side and permanent. A clone showing the old authors or Codebuff text is simply stale: `git fetch origin && git reset --hard origin/main`.
 - Repo: public.
 - Stack: **not running** as of 2026-12-05 (`docker info` cannot reach Docker Desktop). The last full run was 2026-12-03 with all twelve services up and the one-shots exited 0; that day `vault` was restarted on purpose to exercise the in-memory wipe and re-seeded all three keys.

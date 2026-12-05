@@ -19,7 +19,7 @@ The active session runs from `C:\Theara\YEAR 3\SEMESTER 1\PP`, not from `PP\Data
 - Repository: <https://github.com/ThearaGithub/mlflow-exact-stack-v2>
 - Visibility: public
 - Branch: `main`
-- The repo contains the **complete V2 folder**: 37 tracked files on `main` at `10d952f`, including the Dremio JDBC jar, runtime state, generated chart, deck, script, explainer, workbook, the Vault setup scripts, `.gitattributes`, and `AGENTS.md`.
+- The repo contains the **complete V2 folder**: 41 tracked files on `main` at `a5fdb4c`, including the Dremio JDBC jar, runtime state, generated chart, deck, script, explainer, workbook, the Vault setup scripts, `.gitattributes`, and `AGENTS.md`.
 - The repo is the source of truth for the V2 demo. Clone it with:
 
 ```bash
@@ -78,6 +78,7 @@ Vault issues each service its own identity and credentials; MinIO stores files; 
   - `setup/minio_provision.sh` — one-shot `minio-provision` script: creates one bucket-scoped MinIO user per service with `mc`.
   - `setup/temp_creds_demo.sh` — run on a live stack to show a service identity exchanged for a short-lived, bucket-scoped credential with an expiry.
   - `Start Demo.bat` — Windows-only full-stack launcher.
+  - `Show STS.bat` — Windows-only: runs the temporary-credential demo on a live stack and pauses so the output can be read out loud.
   - `Reset Demo.bat` — Windows-only destructive reset.
   - `START HERE.md` — short universal setup guide.
   - `Presentation_Script.md` — readable speaker script with speaker order.
@@ -339,7 +340,7 @@ Plain-language answer if asked what the project is:
 - The Tableau driver copy, the Tableau password prompt and notebook **Run All** are manual. Dremio's user and Nessie source are provisioned by `Start Demo.bat`.
 - Dremio requires a 4 GB heap minimum. Spark driver 768 MB, Nessie 512 MB heap, and MLflow `--workers=1` are deliberate; do not raise them casually.
 - On the 8 GB laptop keep WSL at 6 GB (`memory=6GB`, `swap=4GB`) and do not run the Spark notebook and Dremio/Tableau at the same time. On 16 GB, 10 GB is a safe WSL cap; bigger-machine setup is still untested.
-- Full stack measured about 3.3 GB of containers before Vault; re-measured 2026-11-28 with Vault at about 3.5 GB (MLflow 1.61, Dremio 1.31, Nessie 0.33, Spark 0.15, MinIO 0.08, Vault 0.06 GB), with roughly 0.5–0.7 GB host RAM free on the 8 GB laptop. Eleven services: six running, five one-shot init jobs that exit.
+- Full stack measured about 3.3 GB of containers before Vault; re-measured 2026-11-28 with Vault at about 3.5 GB (MLflow 1.61, Dremio 1.31, Nessie 0.33, Spark 0.15, MinIO 0.08, Vault 0.06 GB), with roughly 0.5-0.7 GB host RAM free on the 8 GB laptop. Twelve services: six running (`vault`, `minio`, `nessie`, `mlflow`, `spark`, `dremio`), six one-shot jobs that exit (`vault-init`, `minio-init`, `minio-provision`, and the three `*-creds` sidecars).
 - The public repo includes the generated chart, runtime state, AGENTS.md, and the third-party Dremio jar because the user explicitly wants a complete clone. Do not silently remove them.
 - `Start Demo.bat` creates the Dremio user and Nessie source only when missing; both persist in `dremio-data` and survive restarts and rebuilds.
 - Jupyter and MLflow have no authentication in this stack; keep it local-only and never expose the ports publicly.
@@ -421,12 +422,15 @@ docker compose run --rm --no-deps --entrypoint sh minio-provision /temp-creds-de
 ```
 
 - It reads the `nessie` identity from the `s3seed` volume, issues a MinIO service
-  account for that user with `--expiry 15m` (`TTL=2m` overrides), lists
-  `warehouse` with the temporary key, is refused on `mlflow`, then revokes it.
+  account for that user with an expiry 20 minutes out (`TTL="30 minutes"`
+  overrides it), lists `warehouse` with the temporary key, is refused on
+  `mlflow`, then revokes it.
+- MinIO refuses any expiry under 15 minutes and rounds the value down, so an
+  exact `15m` fails with `invalid service account expiration`. Leave headroom.
 - The temporary credential inherits the parent user's canned policy, so the
   bucket split still holds; the root pair is used only to issue and revoke.
 - The `compose` file mounts the script into `minio-provision` for that reason;
-  it is not part of the normal `up`.
+  it is not part of the normal `up`. `Show STS.bat` wraps it for a room demo.
 - `vault_fetch.sh` now prints the AppRole token lease (`token lease 3600s,
   renewable`) so the login itself is visibly temporary.
 
@@ -462,7 +466,7 @@ Everyone here works through an AI agent, so these rules are written for the agen
 - Run `git pull --ff-only` before editing. If a push is rejected, pull and rebase/merge; **never force-push `main`**.
 - Pushing to `main` runs `.github/workflows/telegram-commit.yml`, which posts the commit body to the team's Telegram group (needs the `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets). To test the bot, dispatch `.github/workflows/telegram-send.yml` with a `message` input - never a throwaway commit.
 - **No AI attribution in commit messages.** No `Co-Authored-By` trailer, no "Generated with ..." line, no emoji signature. Every commit body is quoted into the team's Telegram group, so a tool signature is noise the whole class reads. Write the message as the author would.
-- These files implement auto-provisioning and must not be deleted, reverted, or "cleaned up": `setup/dremio_bootstrap.ps1`, `setup/dremio_autologin.ps1`, `setup/vault_init.sh`, `setup/vault_fetch.sh`, `setup/minio_provision.sh`, the `[3b/5]`, `[3c/5]` and `[3d/5]` calls in `Start Demo.bat`, and the `vault*` / `*-creds` services in `docker-compose.yml`.
+- These files implement auto-provisioning and must not be deleted, reverted, or "cleaned up": `setup/dremio_bootstrap.ps1`, `setup/dremio_autologin.ps1`, `setup/vault_init.sh`, `setup/vault_fetch.sh`, `setup/minio_provision.sh`, `setup/temp_creds_demo.sh`, `Show STS.bat`, the `[3b/5]`, `[3c/5]` and `[3d/5]` calls in `Start Demo.bat`, and the `vault*` / `*-creds` services in `docker-compose.yml`.
 - A stale local copy can make these look absent. Verify against the remote before rewriting anything: `git show origin/main:setup/dremio_bootstrap.ps1`.
 - If a task seems to require removing them, stop and ask — that would regress the teacher-requested autologin and the Vault work.
 - After pushing, confirm they survived: `git log --oneline -- setup/ "Start Demo.bat"`.
@@ -471,10 +475,11 @@ Everyone here works through an AI agent, so these rules are written for the agen
 
 - Presentation: recorded and done.
 - Working directory: session moved to `C:\Theara\YEAR 3\SEMESTER 1\PP`; repo at `Data Lakehouse\MLflow Exact Stack V2`.
-- Local repo: `main` tracks `origin/main` at `acaf84d` (39 tracked files); all earlier branches and PRs are merged, so only `main` remains. `notebooks/lakehouse_mlflow.ipynb` (Run All outputs), `.env`, and local session summaries stay untracked; `derby.log` and `metastore_db/` are disposable Spark leftovers.
+- Local repo: `main` tracks `origin/main` at `a5fdb4c` (41 tracked files); all earlier branches and PRs are merged, so only `main` remains. `.env` and local session summaries stay untracked; `derby.log` and `metastore_db/` are disposable Spark leftovers.
+- **Uncommitted as of 2026-12-05:** `notebooks/lakehouse_mlflow.ipynb` (the last cell now scores only customers that arrived after the training commit, plus refreshed Run All outputs) and `state/ingest_summary.json` (the last ingestion wrote `e19afd12...` for 2,000 rows and `59f3f1fd...` for 2,500; the committed values were `4b49daf2...`/`eedde710...`). Do not "fix" these by checking them out.
 - Repo: public.
-- Stack: **running** as of 2026-12-03 with all twelve services up and the one-shots exited 0 (`vault` was restarted on purpose to exercise the in-memory wipe and re-seeded all three keys). Earlier that day the stack had been stopped and the volumes were empty, so ingestion was re-run; Nessie main is now `eedde710...` and `state/ingest_summary.json` matches it.
+- Stack: **not running** as of 2026-12-05 (`docker info` cannot reach Docker Desktop). The last full run was 2026-12-03 with all twelve services up and the one-shots exited 0; that day `vault` was restarted on purpose to exercise the in-memory wipe and re-seeded all three keys.
 - ZIP: not present; the public repo is the complete clone source.
-- Autologin: Dremio provisioning **implemented and verified** 2026-11-23 (admin123 user, Nessie source, `.env` password, launcher step `[3b/5]`). Browser sign-in for Dremio and MinIO **added** 2026-12-03 via `setup/dremio_autologin.ps1` (`[3c/5]`, `[3d/5]`); its fill/submit logic is tested headlessly, but the full run was not repeated because Docker was stopped. Notebook auto-run and the landing page were rejected.
-- Vault: dev-mode container with **one identity per service** (policy + AppRole + fetch sidecar) and **one bucket-scoped MinIO user per service** (`nessie-svc`, `mlflow-svc`) **implemented and verified** 2026-11-27 (see "Vault" above). Temporary credentials are now shown too: `setup/temp_creds_demo.sh` issues a 20-minute credential for the `nessie` identity and proves it is still bucket-scoped, and the sidecars print their AppRole token lease. MinIO's own root login is still the Compose default pair (`minioadmin`/`minioadmin`, overridable in `.env`); automatic rotation and revocation stay the production story.
-- Stack state after the service-to-service work: all twelve compose services settled, MinIO holds exactly three non-root users (`nessie-svc` rw on `warehouse`, `mlflow-svc` rw on `mlflow`, `dremio-svc` **ro** on `warehouse`). MLflow was rebuilt by hand after the reset (Dremio stopped first, since 8 GB cannot hold both): 2 runs, `rf-100` (ROC AUC 0.7995) and `rf-300` (0.785), `churn_classifier` at versions 1-2 with `@champion` on version 1 (run `833500d8...`, the `rf-100` model). Eleven Docker volumes exist; `Reset Demo.bat` / `down -v` clears all of them. An audit the same day removed one stale `lakehouse-exact_vault-creds` volume left over from the earlier shared-file design, so the running stack now matches the documented nine.
+- Autologin: Dremio provisioning **implemented and verified** 2026-11-23 (admin123 user, Nessie source, `.env` password, launcher step `[3b/5]`). Browser sign-in for Dremio and MinIO **added** 2026-12-03 via `setup/dremio_autologin.ps1` (`[3c/5]`, `[3d/5]`); its fill/submit logic is tested headlessly against a dummy form, but **has never been run against the real Dremio or MinIO login page** - do not claim it works until it prints both `signed in.` lines. Notebook auto-run and the landing page were rejected.
+- Vault: dev-mode container with **one identity per service** (policy + AppRole + fetch sidecar) and **one bucket-scoped MinIO user per service** **implemented and verified** 2026-11-27, with Dremio's own read-only identity added 2026-12-03 (see "Vault" above). Temporary credentials are shown too: `setup/temp_creds_demo.sh` / `Show STS.bat` issue a 20-minute credential for the `nessie` identity and prove it is still bucket-scoped, and the sidecars print their AppRole token lease. MinIO's own root login is still the Compose default pair (`minioadmin`/`minioadmin`, overridable in `.env`); automatic rotation and revocation stay the production story.
+- Stack state after the service-to-service work: all twelve compose services settled, MinIO holds exactly three non-root users (`nessie-svc` rw on `warehouse`, `mlflow-svc` rw on `mlflow`, `dremio-svc` **ro** on `warehouse`). MLflow was rebuilt by hand after the reset (Dremio stopped first, since 8 GB cannot hold both): 2 runs, `rf-100` (ROC AUC 0.7995) and `rf-300` (0.785), `churn_classifier` at versions 1-2 with `@champion` on version 1 (run `833500d8...`, the `rf-100` model). Eleven Docker volumes are declared: `minio-data`, `nessie-data`, `mlflow-data`, `dremio-data`, `s3seed`, and three `approle-*` plus three `s3-creds-*`; `Reset Demo.bat` / `down -v` clears all of them. An audit removed one stale `lakehouse-exact_vault-creds` volume left over from the earlier shared-file design.

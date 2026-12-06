@@ -1,4 +1,6 @@
-# AGENTS.md
+# AGENTS.md — MLflow Exact Stack V2 (this repository only)
+
+Rules here cover this repo. Other projects in the workspace (`../MLflow PIP Only V1/`, `../Paper Presentation/`, `PP/Project Practicum I/`) have their own files and their own rules; do not carry Docker/Vault instructions into them, or theirs into here.
 
 Group 6 deliverable for paper **2310.08697** and the professor's question: *where does MLflow fit in a lakehouse, and how would you build it?* The product is a working Docker demo of the exact architecture, **not** a churn-prediction product: the churn data is the test load that proves one Iceberg table can serve a BI dashboard and train a model, with MLflow tying each model to the data version it learned from.
 

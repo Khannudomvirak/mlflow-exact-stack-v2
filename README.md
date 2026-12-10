@@ -25,6 +25,18 @@ The data path is real: the table is stored in object storage, cataloged by
 Nessie, and read by Spark. MLflow is the added layer that records which exact
 data version each model learned from.
 
+## Preview
+
+Real screenshots of the running stack, taken from the browser on 2026-12-10.
+
+| Superset: churn dashboard over Trino | Streamlit: ad-hoc questions on the same table |
+|---|---|
+| ![Superset dashboard](assets/superset-dashboard.png) | ![Streamlit explorer](assets/streamlit.png) |
+
+| Airflow: the hourly `churn_marts` DAG | MLflow: the two training runs |
+|---|---|
+| ![Airflow DAG](assets/airflow-dag.png) | ![MLflow runs](assets/mlflow.png) |
+
 ## The modern profile
 
 The open-source quartet the professor asked for, on the same data and the same

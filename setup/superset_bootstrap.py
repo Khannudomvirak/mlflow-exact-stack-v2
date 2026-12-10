@@ -191,10 +191,12 @@ MART_CHURN_RATE = {
 
 
 def bar_params(title, groupby, metric=CHURN_RATE):
-    # viz_type "bar" (categorical), not "echarts_timeseries_bar": the latter
-    # wants a temporal x-axis and a column name like `contract` is not one.
+    # viz_type "dist_bar" is the categorical bar chart. Plain "bar" in 4.1 is
+    # the legacy *time-series* bar and fails at render time with "Datetime
+    # column not provided as part table configuration"; "contract" is not a
+    # date column.
     return {
-        "viz_type": "bar",
+        "viz_type": "dist_bar",
         "groupby": [groupby],
         "metrics": [metric],
         "adhoc_filters": [],
@@ -221,37 +223,47 @@ def ensure_dashboard(token, name, chart_ids):
         "GRID_ID": {"type": "GRID", "id": "GRID_ID", "children": [], "parents": ["ROOT_ID"]},
         "HEADER_ID": {"type": "HEADER", "id": "HEADER_ID", "meta": {"text": name}},
     }
+    # Two charts per row, so all four fit on one screen instead of a long scroll.
     for index, chart_id in enumerate(chart_ids, start=1):
-        row_id = f"ROW-{index}"
+        row_id = f"ROW-{(index - 1) // 2 + 1}"
         chart_key = f"CHART-{index}"
-        position["GRID_ID"]["children"].append(row_id)
-        position[row_id] = {
-            "type": "ROW",
-            "id": row_id,
-            "children": [chart_key],
-            "parents": ["ROOT_ID", "GRID_ID"],
-            "meta": {"background": "BACKGROUND_TRANSPARENT"},
-        }
+        if row_id not in position:
+            position["GRID_ID"]["children"].append(row_id)
+            position[row_id] = {
+                "type": "ROW",
+                "id": row_id,
+                "children": [],
+                "parents": ["ROOT_ID", "GRID_ID"],
+                "meta": {"background": "BACKGROUND_TRANSPARENT"},
+            }
+        position[row_id]["children"].append(chart_key)
         position[chart_key] = {
             "type": "CHART",
             "id": chart_key,
             "children": [],
             "parents": ["ROOT_ID", "GRID_ID", row_id],
-            "meta": {"chartId": chart_id, "width": 12, "height": 50},
+            "meta": {"chartId": chart_id, "width": 6, "height": 50},
         }
 
     payload = {
         "dashboard_title": name,
         "published": True,
         "position_json": json.dumps(position),
-        "json_metadata": json.dumps({"chart_configuration": {}}),
+        # `positions` inside json_metadata is what attaches the charts: only the
+        # PUT path calls DashboardDAO.set_dash_metadata, which rebuilds
+        # dashboard.slices from the chartIds found there. Without it the layout
+        # renders "There is no chart definition associated with this component".
+        "json_metadata": json.dumps({"chart_configuration": {}, "positions": position}),
     }
     if existing:
         # Re-running after a chart was added must put it on the dashboard too.
         request("PUT", f"/api/v1/dashboard/{existing}", token=token, payload=payload)
         return existing
     status, body = request("POST", "/api/v1/dashboard/", token=token, payload=payload)
-    return body["id"]
+    dashboard_id = body["id"]
+    # Creation does not attach charts; the update path does.
+    request("PUT", f"/api/v1/dashboard/{dashboard_id}", token=token, payload=payload)
+    return dashboard_id
 
 
 def main() -> int:

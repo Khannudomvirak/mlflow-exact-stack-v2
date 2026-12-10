@@ -67,6 +67,8 @@ Pinned versions: Spark 3.5.9, Iceberg 1.11.0, Nessie 0.109.0, MLflow 3.17.2, Sup
 - The Airflow image's entrypoint is the `airflow` CLI, so a shell script has to replace it (`entrypoint: ["/bin/bash", "-c"]`), otherwise `airflow /bin/bash -c ...` is parsed as an unknown subcommand.
 - Airflow on SQLite: the default 120 s gunicorn-master timeout kills the webserver on a cold start. `AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT=600` fixes it; port 8793 in the logs is the scheduler's log server, not the UI.
 - Superset's API wants a session cookie plus `X-CSRFToken`; and list endpoints take rison, so `?q=(page_size:100)` with a colon, not `=`. Chart creation wants `datasource_id` + `datasource_type`, not `datasource`.
+- Charts must be `viz_type: "dist_bar"`. Plain `"bar"` in 4.1 is the legacy *time-series* bar and fails at render time ("Datetime column not provided"), while `"echarts_timeseries_bar"` needs a temporal x-axis too. `contract` is categorical.
+- A dashboard only gets its charts through the **PUT** path: `DashboardDAO.set_dash_metadata` rebuilds `dashboard.slices` from `json_metadata.positions[*].meta.chartId`. Sending only `position_json` renders the layout with "There is no chart definition associated with this component". Creation never attaches charts, so the bootstrap creates and then PUTs.
 - The ETL DAG writes the marts into Postgres (`mart_churn_by_contract`, `..._tenure_group`, `..._internet_service`); Superset reads those through the `Marts Postgres` connection and the lakehouse through `Lakehouse Trino`.
 
 ## Service-to-service identity (the part the teacher asked for)
@@ -92,7 +94,7 @@ Modern profile, verified on 2026-12-10:
 - `docker compose --profile modern config` passes.
 - Trino sees the table: `SELECT count(*) FROM iceberg.lakehouse.churn_features` -> 2500.
 - Trino federates: `SELECT count(*) FROM postgresql.public.mart_churn_by_contract` -> 3.
-- Superset answers `/health`, has 2 connections, 2 datasets, 4 charts; `POST /api/v1/chart/data` returned rows for every chart.
+- Superset answers `/health`, has 2 connections, 2 datasets, 4 charts; `POST /api/v1/chart/data` returned rows for every chart, and the dashboard renders all four in a browser (no error cards).
 - Airflow `/health` is 302 at `/`; `airflow dags test churn_marts` extracted 10 rows via Trino and loaded 3/4/3 rows into the mart tables.
 - Streamlit `/_stcore/health` answers 200, and its own Trino connection returns 2500 rows.
 
@@ -103,7 +105,7 @@ Modern profile, verified on 2026-12-10:
 5. MLflow shows 2 runs (`rf-100` better, ~0.80 ROC AUC) and `@champion` on version 1.
 6. A second `up` does not duplicate users, sources, datasets, charts or the dashboard.
 
-Known-unverified, do not claim otherwise: the Superset dashboard has never been looked at in a browser (checked through the API only); the four modern services have never been cold-started together from `down -v`; no 16 GB machine or clean-machine run has been tested.
+Known-unverified, do not claim otherwise: the four modern services have never been cold-started together from `down -v`; no 16 GB machine or clean-machine run has been tested. The browser check that produced `assets/superset-dashboard.png` was made after a manual `superset-bootstrap` run, not on a fresh volume.
 
 Any behaviour change must update `README.md`, `START HERE.md`, `Presentation_Script.md` and this file together. `STS&Vault_Script.md` is pinned to `temp_creds_demo.sh`: change both or neither.
 

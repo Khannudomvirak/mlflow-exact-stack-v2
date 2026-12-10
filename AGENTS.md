@@ -37,7 +37,7 @@ UIs, all bound to localhost: Trino `:8080` (no auth), Superset `:8088` (`admin`/
 - `jobs/ingest.py`: two batches -> two Nessie commits (2,000 then 2,500 rows, asserted). `jobs/make_data.py` regenerates the CSVs; `state/ingest_summary.json` holds the last commit hashes.
 - Modern profile code: `conf/trino/` (`config/node/jvm.properties` + `catalog/{iceberg,postgresql}.properties`), `conf/superset/superset_config.py`, `dags/churn_marts.py`, `apps/streamlit/app.py`, `setup/postgres_init.sql`, `setup/superset_bootstrap.py`.
 - Identity code: `setup/vault_init.sh`, `vault_fetch.sh`, `minio_provision.sh`, `temp_creds_demo.sh` plus the `vault*` / `*-creds` services.
-- Docs: `README.md` (reference, has the screenshots), `START HERE.md` (setup), `Presentation_Script.md`, `MLflow_Exact_Stack_V2_Presentation.pptx`, `STS&Vault.pptx` + `STS&Vault_Script.md`.
+- Docs: `README.md` (reference, has the screenshots), `START HERE.md` (setup), `Presentation_Script.md` (one section per slide), `MLflow_Exact_Stack_V2_Presentation.pptx` (9 slides, slide 5 is "the new four"), `STS&Vault.pptx` + `STS&Vault_Script.md`.
 
 ## Architecture
 
@@ -78,7 +78,7 @@ Not built, so never describe it as existing: rotation, revocation beyond the dem
 
 Keep `setup/vault_init.sh`, `vault_fetch.sh`, `minio_provision.sh`, `temp_creds_demo.sh`, `superset_bootstrap.py`, `conf/trino/`, `conf/superset/`, `dags/churn_marts.py`, `apps/streamlit/app.py`, `Show STS.bat` and the `vault*`/`*-creds` services: they implement the requested Vault work and the four tools. If a task seems to require removing them, stop and ask; a stale clone can make them look absent, so check `git show origin/main:<path>` first.
 
-The Dremio + Tableau branch was removed on purpose on 2026-12-10 (owner's decision). Do not restore `Start Demo.bat`, `Tableau_Churn_Dashboard.twb`, `Tableau Driver/`, `setup/dremio_*.ps1` or a `dremio` profile. The two `.pptx` decks still show that branch in places - that is a known mismatch, not a reason to re-add code.
+The Dremio + Tableau branch was removed on purpose on 2026-12-10 (owner's decision). Do not restore `Start Demo.bat`, `Tableau_Churn_Dashboard.twb`, `Tableau Driver/`, `setup/dremio_*.ps1` or a `dremio` profile. Both decks and the script now say Trino/Superset; `Lakehouse_Explainer.png` still draws the old diagram, which is the one known mismatch.
 
 Do not auto-run the notebook and do not build a landing page: both were considered and rejected.
 

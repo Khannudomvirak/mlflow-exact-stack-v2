@@ -11,11 +11,11 @@ Using the group order on slide 1:
 | # | Speaker | Slides | Section | Target time |
 |---|---|---|---|---|
 | 1 | Khon Sotheara | 1–2 | Opening + architecture | 1:15 |
-| 2 | Khann Udomvirak | 3–4 | Six pieces + running proof | 1:30 |
-| 3 | Chea Sela | 5–6 | The MLflow layer + security | 1:45 |
-| 4 | Theng Sivchheng | 7–8 | Demo + Q&A lead | 1:15 |
+| 2 | Khann Udomvirak | 3–5 | Six pieces, running proof, the new four tools | 2:20 |
+| 3 | Chea Sela | 6–7 | The MLflow layer + security | 1:45 |
+| 4 | Theng Sivchheng | 8–9 | Demo + Q&A lead | 1:15 |
 
-Total: about 5:45 with the security slide. All four can join the Q&A; Theng leads the close.
+Total: about 6:35 with the security and new-tools slides. All four can join the Q&A; Theng leads the close.
 
 ## Before you present
 
@@ -30,7 +30,7 @@ Open with his question: where does MLflow fit, and how would you build it.
 
 This version does not approximate anything — every box in his drawing is the real open-source component, running in Docker on this laptop.
 
-The five-minute run: the completed picture, the six pieces, what is actually running, the MLflow bridge, the demo, then the questions we expect. Everything shown is live, not a mock-up.
+The run: the completed picture, the six pieces, what is actually running, the four new tools he asked for, the MLflow bridge, the demo, then the questions we expect. Everything shown is live, not a mock-up.
 
 ## Slide 2 — Architecture: The architecture, made real — Khon Sotheara
 
@@ -46,7 +46,7 @@ Superset is the dashboard tool: it runs in the browser on port 8088 and reads Tr
 
 One thing his drawing does not show is Vault. Every credential in the stack is issued per service: Nessie, MLflow and Trino each authenticate to Vault as themselves and receive only their own key. One sentence here; the detail belongs in the Q&A.
 
-**Handoff:** Khann Udomvirak takes slides 3–4.
+**Handoff:** Khann Udomvirak takes slides 3–5.
 
 ## Slide 3 — Recipe: Six pieces, assembled bottom-up — Khann Udomvirak
 
@@ -89,9 +89,23 @@ Every box is live: Trino returns 2,500 rows from the Iceberg table, Superset ser
 
 Rule for the demo: stop MLflow when the machine gets tight; it is the single heaviest container and the BI path does not need it.
 
-**Handoff:** Chea Sela takes slides 5–6.
+## Slide 5 — The new four: What the four tools actually do — Khann Udomvirak
 
-## Slide 5 — The MLflow layer: From data version to model version — Chea Sela
+This is his latest request, answered on one slide.
+
+Trino takes the SQL seat Dremio had. It reads Iceberg through Nessie on port 8080, and its MinIO user is read-only, so nothing in the BI path can change the lake. It also joins Postgres in the same query, which is what makes the marts useful.
+
+Superset is the dashboard: four charts on 8088, seeded by a bootstrap script, so there is nothing to build on stage. Churn by contract, by tenure group, by internet service, plus the mart version Airflow writes.
+
+Airflow is the schedule: an hourly DAG pulls those three aggregates out of Trino with SQL and loads them into Postgres, so the dashboard reads a small table instead of recomputing.
+
+Streamlit is the question box on 8501, for one-off questions that do not deserve a chart.
+
+The line to land: all four read the same Nessie commit Spark wrote, so the dashboard and the model cannot disagree about the data.
+
+**Handoff:** Chea Sela takes slides 6–7.
+
+## Slide 6 — The MLflow layer: From data version to model version — Chea Sela
 
 This is the slide that answers where MLflow fits.
 
@@ -103,7 +117,7 @@ Each run logs `training_nessie_commit`, the row count, and the metrics. The bett
 
 If he asks why not a snapshot id: Nessie exposes only the snapshot for the current commit; the commit hash is the Git-like handle.
 
-## Slide 6 — Security: Who is allowed to read what — Chea Sela
+## Slide 7 — Security: Who is allowed to read what — Chea Sela
 
 This answers his second question: where do credentials come from, and what does service to service actually mean.
 
@@ -119,9 +133,9 @@ The second half of service to service is that a credential is never permanent. A
 
 The honest part: this is dev mode on a laptop, the MinIO admin pair is still a bootstrap value from `.env`, nothing rotates automatically, and production adds rotation, revocation and service-to-service TLS.
 
-**Handoff:** Theng Sivchheng takes slides 7–8.
+**Handoff:** Theng Sivchheng takes slides 8–9.
 
-## Slide 7 — Demo: Four minutes, four stops — Theng Sivchheng
+## Slide 8 — Demo: Four minutes, four stops — Theng Sivchheng
 
 Demo script.
 
@@ -145,7 +159,7 @@ That is Trino reading the Airflow-written Postgres marts in the same session as 
 
 The stack provisions its own identities on start: Vault issues each service a role, and MinIO gets a matching bucket-scoped user. There is nothing extra to click.
 
-## Slide 8 — Q&A: Questions we expect — Theng Sivchheng, then all four
+## Slide 9 — Q&A: Questions we expect — Theng Sivchheng, then all four
 
 Close with the three likely questions and the one-liner: MLflow does not replace the lakehouse; it makes the lakehouse auditable. Question 2 on the slide is deliberately short: identity got its own slide, so the detail is on slide 6 and this card only names it.
 

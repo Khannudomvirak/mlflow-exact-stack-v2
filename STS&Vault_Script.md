@@ -90,13 +90,13 @@ logs in, one path read only — plus the mounted `/credentials/s3.env` card.*
 > Read the four steps in the order Compose runs them.
 >
 > **One.** `vault-init` writes a policy and an AppRole for each of the three consumers —
-> Nessie, MLflow and Dremio. The token lives one hour, with a four-hour maximum.
+> Nessie, MLflow and Trino. The token lives one hour, with a four-hour maximum.
 >
 > **Two.** That role's `role_id` and `secret_id` are dropped into that service's own
 > approle volume. Nothing else mounts it.
 >
 > **Three.** A one-shot sidecar per service — `nessie-creds`, `mlflow-creds`,
-> `dremio-creds` — calls the AppRole login and prints the lease it received. That print is
+> `trino-creds` — calls the AppRole login and prints the lease it received. That print is
 > the visible proof that the identity itself is temporary.
 >
 > **Four.** The policy opens one path: `secret/lakehouse/s3/<service>`. A foreign path or a
@@ -143,15 +143,15 @@ revoke.*
 
 ## Slide 5 — 04 · The scope: "What each identity can reach" (Sela)
 
-*On screen: the five-row table — nessie-svc, mlflow-svc, dremio-svc, temporary svcacct,
+*On screen: the five-row table — nessie-svc, mlflow-svc, trino-svc, temporary svcacct,
 root admin — with bucket, rights and lifetime.*
 *Time: 0:30.*
 
 > Read it down the columns, because the same split exists twice: Vault decides which secret
 > you may read, MinIO decides which bucket you may touch.
 >
-> `nessie-svc` writes `warehouse`. `mlflow-svc` writes `mlflow`. `dremio-svc` reads
-> `warehouse` and only reads it — Spark is what commits tables, Dremio only queries them,
+> `nessie-svc` writes `warehouse`. `mlflow-svc` writes `mlflow`. `trino-svc` reads
+> `warehouse` and only reads it — Spark is what commits tables, Trino only queries them,
 > so a read-only user is the honest permission.
 >
 > The temporary credential is the fourth row: it inherits the `nessie-svc` permissions and

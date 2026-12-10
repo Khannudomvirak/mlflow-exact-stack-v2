@@ -25,7 +25,7 @@ ADMIN_SECRET_PATH="${ADMIN_SECRET_PATH:-secret/lakehouse/minio}"
 APPROLE_ROOT="${APPROLE_ROOT:-/approle}"
 SEED_ROOT="${SEED_ROOT:-/s3seed}"
 TOKEN_TTL="${TOKEN_TTL:-1h}"
-SERVICES="${SERVICES:-nessie mlflow dremio}"
+SERVICES="${SERVICES:-nessie mlflow trino}"
 
 random_hex() {
   head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-"$1"

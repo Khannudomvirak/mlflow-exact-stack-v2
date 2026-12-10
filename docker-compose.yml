@@ -1,9 +1,9 @@
 name: lakehouse-exact
 
-# The exact stack from the professor's drawing:
+# The stack from the professor's drawing:
 #   Sources -> ingestion -> S3 data lake (Parquet + Iceberg + Nessie catalog)
-#   Dremio -> dashboards        (optional profile; runs here with a 6 GB WSL cap)
-#   Spark  -> Jupyter notebooks (this compose file)
+#   Trino   -> Superset dashboards   (modern profile: the default demo)
+#   Spark   -> Jupyter notebooks     (default profile)
 #   MLflow is the added model-lifecycle layer.
 #
 # Secrets are service-to-service: every consumer has its own Vault identity
@@ -47,7 +47,7 @@ services:
       VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN_ID:-lakehouse-dev-root}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      SERVICES: nessie mlflow dremio trino
+      SERVICES: nessie mlflow trino
       TOKEN_TTL: 1h
       SEED_ROOT: /s3seed
     entrypoint: ["/bin/sh", "/vault-init.sh"]
@@ -55,7 +55,6 @@ services:
       - ./setup/vault_init.sh:/vault-init.sh:ro
       - approle-nessie:/approle/nessie
       - approle-mlflow:/approle/mlflow
-      - approle-dremio:/approle/dremio
       - approle-trino:/approle/trino
       - s3seed:/s3seed
     restart: "no"
@@ -174,31 +173,6 @@ services:
       - ./setup/vault_fetch.sh:/vault-fetch.sh:ro
       - approle-mlflow:/approle:ro
       - s3-creds-mlflow:/credentials
-    restart: "no"
-
-  # Dremio reads the same `warehouse` bucket through its Nessie source, so it
-  # gets the same treatment as the other two: its own AppRole and its own key.
-  # Its MinIO user is read-only (see minio_provision.sh), because Dremio only
-  # ever reads those tables - Spark commits them.
-  dremio-creds:
-    image: hashicorp/vault:2.2.2
-    user: "0:0"
-    depends_on:
-      vault-init:
-        condition: service_completed_successfully
-      minio-provision:
-        condition: service_completed_successfully
-    environment:
-      VAULT_ADDR: http://vault:8200
-      SERVICE: dremio
-      APPROLE_DIR: /approle
-      CREDS_FILE: /credentials/s3.env
-      SECRET_PATH: secret/lakehouse/s3/dremio
-    entrypoint: ["/bin/sh", "/vault-fetch.sh"]
-    volumes:
-      - ./setup/vault_fetch.sh:/vault-fetch.sh:ro
-      - approle-dremio:/approle:ro
-      - s3-creds-dremio:/credentials
     restart: "no"
 
   # -------------------------------------------------------------- Catalog
@@ -565,32 +539,12 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  # ------------------------------------------------- Optional: Dremio / BI
-  # Not started by default. Needs a 6 GB WSL cap and a pre-pulled image
-  # (pulling at the old 7.4 GiB cap froze the host). Dremio refuses < 4 GB heap.
-  #   docker compose --profile dremio up -d dremio
-  # Then add a Nessie source in Dremio at http://nessie:19120/api/v2.
-  dremio:
-    profiles: ["dremio"]
-    image: dremio/dremio-oss:26.0.5
-    ports:
-      - "9047:9047"     # Dremio UI
-      - "31010:31010"   # ODBC/JDBC
-      - "32010:32010"   # Arrow flight
-    environment:
-      DREMIO_MAX_MEMORY_SIZE_MB: "${DREMIO_MAX_MEMORY_SIZE_MB:-4096}"
-    volumes:
-      - dremio-data:/opt/dremio/data
-    restart: unless-stopped
-
 volumes:
   approle-nessie:
   approle-mlflow:
   s3seed:
   s3-creds-nessie:
   s3-creds-mlflow:
-  approle-dremio:
-  s3-creds-dremio:
   approle-trino:
   s3-creds-trino:
   trino-data:
@@ -599,4 +553,3 @@ volumes:
   minio-data:
   nessie-data:
   mlflow-data:
-  dremio-data:

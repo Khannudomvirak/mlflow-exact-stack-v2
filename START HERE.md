@@ -1,15 +1,15 @@
-# Lakehouse + MLflow Quick Start
+# Lakehouse Quick Start
 
 Keep the whole folder together; every path is relative.
 
-- `Start Demo.bat` starts the full stack and opens the UIs.
+- `Modern Demo.bat` starts the stack and opens the four UIs.
 - `Reset Demo.bat` wipes all Docker volumes and asks for confirmation.
 
 ## Before you start
 
 - Docker Desktop is installed with the WSL2 backend. Start it and wait for the engine.
-- Allow about 10 GB free disk for the first image pull, plus space for Tableau Desktop.
-- Ports `5000`, `8200`, `8888`, `9000`, `9001`, `19120`, `9047`, `31010`, and `32010` must be free.
+- Allow about 10 GB free disk for the first image pull.
+- Ports `5000`, `8080`, `8085`, `8088`, `8200`, `8501`, `8888`, `9000`, `9001`, `19120`, and `5433` must be free.
 
 ## 1. Reset only if reusing old data
 
@@ -19,142 +19,129 @@ On a fresh machine, skip this step. If Docker already has old volumes, either:
 - open PowerShell in this folder and run:
 
 ```powershell
-docker compose --profile dremio down -v
+docker compose --profile modern down -v
 ```
 
-This wipes the old MinIO data, Nessie catalog, MLflow database, and Dremio data. It also removes Dremio's `admin123` user and the Nessie source, but the next `Start Demo.bat` recreates both from `.env` with the same password, so no manual setup is needed.
+This wipes the MinIO data, the Nessie catalog, the MLflow database, the Postgres
+marts, the Airflow metadata and all Vault state. The next `Modern Demo.bat`
+rebuilds everything it can on its own.
 
-## 2. Start the full stack
+## 2. Start the stack
 
-Double-click `Start Demo.bat`.
+Double-click `Modern Demo.bat`.
 
-It starts Vault, MinIO, Nessie, MLflow, Spark/Jupyter, and Dremio, loads the two Iceberg versions if the lakehouse is empty, and opens the UIs. The first run pulls images and can take several minutes.
+It starts Docker Desktop if needed, brings up Vault, MinIO, Nessie, MLflow,
+Spark/Jupyter, Trino, Postgres, Superset, Airflow and Streamlit, seeds the
+Superset dashboard, and opens the tabs. The first run pulls images and can take
+several minutes.
 
-## 3. MinIO login
+## 3. Superset (dashboards)
+
+- URL: <http://localhost:8088>
+- Login: `admin` / `admin`
+- Open **Churn Dashboard (Trino)**: four charts, one of them the churn rate by
+  contract.
+
+The dashboard reads Trino, which reads the Iceberg table through Nessie. Nothing
+to configure: the bootstrap step creates the two database connections, the
+datasets, the charts and the dashboard, and running it again changes nothing.
+
+## 4. Airflow (scheduled ETL)
+
+- URL: <http://localhost:8085>
+- Login: `admin` / `admin`
+- DAG: `churn_marts`, hourly
+
+It pulls the three churn aggregates out of Trino with SQL and loads them into
+Postgres (`analytics` database), where Superset can read them instead of
+recomputing on every panel load. Run it once by hand:
+
+```powershell
+docker compose --profile modern exec airflow airflow dags test churn_marts
+```
+
+Expected tail: `extracted 10 aggregate rows`, then `3`, `4` and `3` rows loaded
+into `mart_churn_by_contract`, `mart_churn_by_tenure_group` and
+`mart_churn_by_internet_service`.
+
+## 5. Streamlit and Trino
+
+- Streamlit: <http://localhost:8501>. Pick a dimension, see churn rate live.
+- Trino: <http://localhost:8080>. No UI; query it from the shell:
+
+```powershell
+docker compose --profile modern exec trino trino --catalog iceberg --schema lakehouse --execute 'SELECT count(*) FROM churn_features'
+docker compose --profile modern exec trino trino --execute 'SELECT * FROM postgresql.public.mart_churn_by_contract'
+```
+
+The first returns `2500`, the second the federated query: Postgres and Iceberg in
+one statement.
+
+## 6. MinIO login
 
 - URL: <http://localhost:9001>
 - Username: `minioadmin`
 - Password: `minioadmin`
 
-Buckets: `warehouse` for Iceberg data and `mlflow` for MLflow artifacts. These are local demo credentials only.
+Buckets: `warehouse` for Iceberg data and `mlflow` for MLflow artifacts. These are
+local demo credentials only.
 
-You never put this password anywhere: a one-shot `vault-init` step stores it in Vault (`secret/lakehouse/minio`), then gives Nessie, MLflow and Dremio one Vault identity each. A small sidecar logs in as that service and renders only its own keys, and each service also gets its own MinIO user locked to a single bucket (`nessie-svc` and `dremio-svc` on `warehouse`, `mlflow-svc` on `mlflow`, and Dremio's is read-only). Nothing to set up - see `README.md` for the commands that show it.
+You never put this password anywhere else: a one-shot `vault-init` step stores it
+in Vault (`secret/lakehouse/minio`), then gives Nessie, MLflow and Trino one Vault
+identity each. A small sidecar logs in as that service and renders only its own
+keys, and each service also gets its own MinIO user locked to a single bucket
+(`nessie-svc` and `trino-svc` on `warehouse`, `mlflow-svc` on `mlflow`, and
+Trino's is read-only). Nothing to set up - see `README.md` for the commands that
+show it.
 
-## 4. MLflow: create the two runs
+## 7. MLflow: create the two runs
 
 On a fresh machine or after a reset, MLflow is empty. This is expected.
 
-Open <http://localhost:8888/lab/tree/notebooks/lakehouse_mlflow.ipynb> and click **Run All** once.
-
-That creates `rf-100` and `rf-300` and makes v1 the `champion` alias.
+Open <http://localhost:8888/lab/tree/notebooks/lakehouse_mlflow.ipynb> and click
+**Run All** once. That creates `rf-100` and `rf-300` and makes v1 the `champion`
+alias.
 
 - MLflow: <http://localhost:5000>
 - Experiment: `churn-lakehouse-exact-stack`
 
 If you click **Run All** again, it adds versions and moves the champion.
 
-## 5. Dremio (the BI box)
+## 8. Other UIs
 
-Open <http://localhost:9047> and log in as **`admin123`** / **`admin123`**. That is the password Tableau asks for later. It is not the MinIO login.
-
-User and password are the same word: `admin123` clears Dremio's 8-character, one-digit minimum, where plain `admin` does not. Set `DREMIO_PASSWORD` in `.env` if you want a different one.
-
-`Start Demo.bat` also creates the `nessie` source through the Dremio REST API, so there is no first-user screen and no source form to fill in. Running it a second time changes nothing.
-
-It then opens Dremio and MinIO in a separate Chrome/Edge demo profile and signs in for both. If you see either login form instead, Dremio is `admin123` / `admin123` and MinIO is `minioadmin` / `minioadmin`; autologin falls back cleanly. Tableau still asks for the Dremio password once.
-
-Manual fallback, only if the console says `Provisioning skipped` or an existing `admin123` uses a different password:
-
-1. Create the admin user with username `admin123`; choose your own password. This is not the MinIO password. Keep the username `admin123` - the Tableau workbook stores it.
-2. Add the catalog: **Sources -> + -> Nessie**
-   - Name: `nessie`
-   - Endpoint: `http://nessie:19120/api/v2`
-   - Nessie authentication: **none**
-   - Storage: **AWS**
-   - AWS root path: `warehouse` (the field already shows `s3://`; do **not** add a leading slash, or it becomes `s3:///warehouse`)
-   - Authentication method: **AWS Access Key**
-   - AWS access key / secret: Dremio's own pair, not the MinIO root one. Print it with `docker compose run --rm --no-deps --entrypoint sh dremio-creds -c 'cat /credentials/s3.env'` (`S3_ACCESS_KEY` / `S3_SECRET_KEY`, user `dremio-svc`).
-   - Other: add `fs.s3a.path.style.access=true`, `fs.s3a.endpoint=minio:9000`, `dremio.s3.compat=true`; uncheck **Encrypt connection**.
-3. Run:
-
-```sql
-SELECT * FROM nessie.lakehouse.churn_features LIMIT 20;
-```
-
-This shows Dremio's table/query view.
-
-## 6. Tableau churn dashboard
-
-Install Tableau Desktop (the free edition is enough), then copy:
-
-```text
-Tableau Driver\dremio-jdbc-driver-26.0.5.jar
-```
-
-to:
-
-```text
-C:\Users\<you>\Documents\My Tableau Repository\Drivers
-```
-
-Restart Tableau. Open `Tableau_Churn_Dashboard.twb` in this folder and enter `admin123`. The **Churn Dashboard** tab shows churn by contract, tenure group, and internet service. Proof image: `assets\Tableau_Churn_Dashboard.png`.
-
-## 7. Other UIs
-
-- Deck: open it yourself (`MLflow_Exact_Stack_V2_Presentation.pptx`), then press `Alt+F5` in PowerPoint for Presenter View.
+- Deck: open `MLflow_Exact_Stack_V2_Presentation.pptx`, then press `Alt+F5` in
+  PowerPoint for Presenter View.
 - JupyterLab: <http://localhost:8888>
 - MLflow: <http://localhost:5000>
 - MinIO: <http://localhost:9001>
 - Nessie: <http://localhost:19120/api/v2/trees/main>
 - Vault: <http://localhost:8200> (token `lakehouse-dev-root`)
-- Dremio: <http://localhost:9047>
+- Postgres: `localhost:5433`, database `analytics`, user and password `lakehouse`
 
-## 8. Modern stack: Trino + Superset + Airflow + Streamlit
+## If the stack feels slow
 
-This is the profile for the professor's latest request. It replaces Dremio and
-Tableau with open-source tools on the same Iceberg table.
-
-Double-click **`Modern Demo.bat`**. It starts Docker, brings up
-`docker compose --profile modern`, waits for the four new UIs, seeds Superset and
-opens the tabs.
-
-- Superset <http://localhost:8088> - `admin` / `admin` - **Churn Dashboard (Trino)**
-- Airflow <http://localhost:8085> - `admin` / `admin` - DAG `churn_marts`
-- Streamlit <http://localhost:8501> - churn by contract / internet / tenure
-- Trino <http://localhost:8080> - no UI; query it with the CLI
-
-The DAG runs hourly and can be run once by hand:
-
-```bash
-docker compose --profile modern exec airflow airflow dags test churn_marts
-docker compose --profile modern exec trino trino --catalog iceberg --schema lakehouse \
-  --execute 'SELECT * FROM mart_churn_by_contract'
-```
-
-Run one profile at a time on this laptop. The modern profile does **not** start
-Dremio; the dremio profile does **not** start Trino or Superset.
-
-## If Dremio + notebook feel slow
-
-Docker's WSL memory limit may be tight. Do not raise it above what your PC can spare; see the hardware notes in `README.md` for the tested settings. After changing `C:\Users\<you>\.wslconfig`, run:
+Docker's WSL memory limit may be tight. Do not raise it above what your PC can
+spare; see the hardware notes in `README.md` for the tested settings. After
+changing `C:\Users\<you>\.wslconfig`, run:
 
 ```powershell
 wsl --shutdown
 ```
 
-Then restart Docker Desktop and run `Start Demo.bat` again.
+Then restart Docker Desktop and run `Modern Demo.bat` again. If you only need the
+BI path, `docker stop lakehouse-exact-mlflow-1` frees about 1.4 GB.
 
 ## Stop / clean
 
 Stop and keep data:
 
 ```powershell
-docker compose --profile dremio down
+docker compose --profile modern down
 ```
 
 Wipe everything:
 
 - double-click `Reset Demo.bat`, or
-- run `docker compose --profile dremio down -v`.
+- run `docker compose --profile modern down -v`.
 
-The reset also removes the Dremio user and the Nessie source, but `.env` survives, so the next `Start Demo.bat` recreates both with the same password - nothing to set up again. The Tableau workbook and its driver stay in this folder; reopen the workbook and enter that password.
+`.env` survives, so the next `Modern Demo.bat` needs no setup again.

@@ -19,9 +19,9 @@ Total: about 5:45 with the security slide. All four can join the Q&A; Theng lead
 
 ## Before you present
 
-- Start the stack with `Start Demo.bat`.
+- Start the stack with `Modern Demo.bat`.
 - If you reset first, click **Run All** once in the notebook so MLflow has the two runs and the `v1` champion.
-- On a fresh machine, create the Dremio `admin123` user and Nessie source once, then open the Tableau workbook.
+- Superset seeds itself on start; there is no user or source to create by hand.
 - Put the deck in Presenter View, not Slideshow mode, if you want the notes on your screen.
 
 ## Slide 1 — Opening: Where MLflow fits — Khon Sotheara
@@ -38,13 +38,13 @@ Walk left to right.
 
 Sources are two CSV batches; a Spark ingestion job lands them in MinIO as Parquet, under Iceberg tables, versioned by the Nessie catalog.
 
-From that lake two engines read the same tables: Dremio for the BI branch on top, Spark for ML at the bottom, feeding Jupyter. MLflow is the violet layer that records what each model learned.
+From that lake two engines read the same tables: Trino for the BI branch on top, Spark for ML at the bottom, feeding Jupyter. MLflow is the violet layer that records what each model learned.
 
-Green outline means running and verified today, all nine boxes including the Tableau dashboard. Say clearly: MinIO is the S3 API, so this is the same architecture, not a toy.
+Green outline means running and verified today, all boxes including the Superset dashboard. Say clearly: MinIO is the S3 API, so this is the same architecture, not a toy.
 
-Tableau Desktop Free Edition is the dashboard tool; the workbook is included and reads Dremio.
+Superset is the dashboard tool: it runs in the browser on port 8088 and reads Trino. Next to it, Airflow writes the hourly marts into Postgres and Streamlit answers ad-hoc questions on the same tables.
 
-One thing his drawing does not show is Vault. Every credential in the stack is issued per service: Nessie, MLflow and Dremio each authenticate to Vault as themselves and receive only their own key. One sentence here; the detail belongs in the Q&A.
+One thing his drawing does not show is Vault. Every credential in the stack is issued per service: Nessie, MLflow and Trino each authenticate to Vault as themselves and receive only their own key. One sentence here; the detail belongs in the Q&A.
 
 **Handoff:** Khann Udomvirak takes slides 3–4.
 
@@ -59,14 +59,14 @@ Six pieces, bottom-up. You do not buy a lakehouse; you assemble it:
 - compute
 - ML lifecycle
 
-Name the versions: Spark 3.5.9, Iceberg 1.11, Nessie 0.109, MLflow 3.17.2, Dremio 26.
+Name the versions: Spark 3.5.9, Iceberg 1.11, Nessie 0.109, MLflow 3.17.2, Trino 479, Superset 4.1.2, Airflow 3.
 
 The role of each:
 
 - MinIO gives the S3 API.
 - Iceberg gives ACID tables on files.
 - Nessie gives Git-style commits to the whole warehouse.
-- Spark and Dremio read the same data.
+- Spark and Trino read the same data.
 - MLflow is the governance layer.
 
 In production you swap MinIO for S3 and local Spark for managed Spark without touching the notebook.
@@ -77,17 +77,17 @@ He drew six boxes and no security box, so name the seventh piece out loud: Vault
 
 This is the honest hardware slide.
 
-On an 8 GB laptop the whole stack, Dremio included, uses about 3.5 GB of containers; MLflow is the biggest at 1.6 GB, and Vault — the newest piece — is the smallest at 0.06 GB.
+On an 8 GB laptop the whole stack uses about 3.8 GB of containers; MLflow is the biggest at 1.4 GB, Trino and Airflow are next at 0.76 and 0.73 GB, and Vault — the newest piece — is the smallest at 0.28 GB.
 
-The stack is twelve compose services: six long-running and six one-shot init jobs. The init and sidecar containers exit once they have done their job, so they cost nothing at rest.
+The modern profile is seventeen compose services: the long-running containers plus the one-shot init and sidecar jobs. The init and sidecar containers exit once they have done their job, so they cost nothing at rest.
 
-The trick was capping the WSL VM at 6 GB: at the old 7.4 GiB setting the first Dremio image pull froze the host. Dremio has a hard 4 GB minimum, which is why it is the heaviest piece.
+The trick was capping the WSL VM at 6 GB: the default ~3.9 GB was too small, and a large image pull at 7.4 GiB froze the host.
 
-The 3.5 GB figure is containers only; Tableau is a desktop app outside Docker. It was measured on 2026-11-28 with Vault running.
+The 3.8 GB figure is containers only, measured on 2026-12-10 with every UI up and 2.6 GB free on the host.
 
-Nine of nine boxes are live: Dremio and the Tableau dashboard were verified on 2026-10-27.
+Every box is live: Trino returns 2,500 rows from the Iceberg table, Superset serves the four charts, Airflow loads the three marts, Streamlit answers from the same Trino connection.
 
-Rule for the demo: Dremio and Tableau do not run while the notebook kernel is active on this laptop.
+Rule for the demo: stop MLflow when the machine gets tight; it is the single heaviest container and the BI path does not need it.
 
 **Handoff:** Chea Sela takes slides 5–6.
 
@@ -109,11 +109,11 @@ This answers his second question: where do credentials come from, and what does 
 
 The three cards, left to right:
 
-- **One identity per service.** Vault is the only secret store. Nessie, MLflow and Dremio each log in with their own AppRole and a one-hour token; the root token exists only in the init container, which exits.
-- **Read only its own secret.** Each policy allows `read` on one path - `secret/lakehouse/s3/nessie`, `.../mlflow` or `.../dremio`. A denied read aborts the sidecar instead of rendering an empty key.
-- **Its own bucket, its own user.** MinIO gets `nessie-svc` and `mlflow-svc` limited to their own bucket, and `dremio-svc` which can only read `warehouse`.
+- **One identity per service.** Vault is the only secret store. Nessie, MLflow and Trino each log in with their own AppRole and a one-hour token; the root token exists only in the init container, which exits.
+- **Read only its own secret.** Each policy allows `read` on one path - `secret/lakehouse/s3/nessie`, `.../mlflow` or `.../trino`. A denied read aborts the sidecar instead of rendering an empty key.
+- **Its own bucket, its own user.** MinIO gets `nessie-svc` and `mlflow-svc` limited to their own bucket, and `trino-svc` which can only read `warehouse`.
 
-Verified on the running stack: each role reads its own path and is denied a write; each key lists only its own bucket and is refused on the other. Dremio reads the 2,500-row table through its own read-only key, and the same key is refused a write - which is the point: the reader cannot alter the lake.
+Verified on the running stack: each role reads its own path and is denied a write; each key lists only its own bucket and is refused on the other. Trino reads the 2,500-row table through its own read-only key, and the same key is refused a write - which is the point: the reader cannot alter the lake.
 
 The second half of service to service is that a credential is never permanent. A service gets one with an expiry and it dies on its own - one command shows it: the nessie identity is exchanged for a credential that expires in 20 minutes, still lists `warehouse`, is refused on `mlflow`, and is revoked.
 
@@ -125,7 +125,7 @@ The honest part: this is dev mode on a laptop, the MinIO admin pair is still a b
 
 Demo script.
 
-Double-click `Start Demo.bat`: it starts Docker Desktop if needed, brings up the stack, waits for health, makes sure the two data versions are loaded, and opens the UIs. It does not open the deck - double-click it and press `Alt+F5`.
+Double-click `Modern Demo.bat`: it starts Docker Desktop if needed, brings up the stack, waits for health, makes sure the two data versions are loaded, seeds the Superset dashboard, and opens the UIs. It does not open the deck - double-click it and press `Alt+F5`.
 
 If you reset first, MLflow starts empty: open Jupyter and **Run All** once to recreate the two runs and the `v1` champion; the saved outputs are refreshed.
 
@@ -133,15 +133,15 @@ If the stack was preserved, the two runs are already loaded, so just open Jupyte
 
 In MLflow: experiment `churn-lakehouse-exact-stack`, open a run. **Parameters** shows `training_nessie_commit`; **Metrics** compares ROC AUC; **Models** shows `churn_classifier` and the `champion` alias.
 
-At about 3:30 open Dremio on port 9047, add the Nessie source once, and run:
+At about 3:30 open Superset on port 8088 (`admin` / `admin`) and show **Churn Dashboard (Trino)**: churn by contract, tenure, and internet, all queried live from the same Iceberg table.
+
+Then show the federated query in one statement:
 
 ```sql
-SELECT * FROM nessie.lakehouse.churn_features LIMIT 20;
+SELECT * FROM postgresql.public.mart_churn_by_contract;
 ```
 
-Then open `Tableau_Churn_Dashboard.twb`, enter `admin123`, and show the **Churn Dashboard**: churn by contract, tenure, and internet.
-
-The Dremio JDBC driver must be installed once. The first build takes several minutes; later runs are cached.
+That is Trino reading the Airflow-written Postgres marts in the same session as the lake. The first build takes several minutes; later runs are cached.
 
 The stack provisions its own identities on start: Vault issues each service a role, and MinIO gets a matching bucket-scoped user. There is nothing extra to click.
 
@@ -149,9 +149,9 @@ The stack provisions its own identities on start: Vault issues each service a ro
 
 Close with the three likely questions and the one-liner: MLflow does not replace the lakehouse; it makes the lakehouse auditable. Question 2 on the slide is deliberately short: identity got its own slide, so the detail is on slide 6 and this card only names it.
 
-If he asks about the dashboard box, say it is delivered: Dremio runs and Tableau Desktop Free Edition shows the included churn workbook live.
+If he asks about the dashboard box, say it is delivered: Superset runs in the browser on 8088, four charts seeded automatically, all served by Trino from the same Iceberg table.
 
-If he asks about **Vault**, the deck already covers it on slide 6; if the stack is still up and he wants proof, open <http://localhost:8200> and sign in with the token `lakehouse-dev-root`. Auth Methods -> approle lists one role per service; `lakehouse-s3-nessie`, `lakehouse-s3-mlflow` and `lakehouse-s3-dremio` are three read-only policies pointing at three separate secret paths. Nessie, MLflow and Dremio each log in as themselves and read only their own key. The storage side matches: in MinIO's console the users are `nessie-svc`, restricted to the `warehouse` bucket, `mlflow-svc`, restricted to `mlflow`, and `dremio-svc`, read-only on `warehouse` - none can touch another's bucket or write where it should not. If he asks whether the credential is temporary, run `docker compose run --rm --no-deps --entrypoint sh minio-provision /temp-creds-demo.sh`: it issues a credential that expires in 20 minutes and shows that it is still refused on the other bucket. Then say the honest part: this is dev mode on a laptop, the MinIO admin pair is still a bootstrap value, nothing rotates automatically, and rotation, revocation and service-to-service TLS are the production story.
+If he asks about **Vault**, the deck already covers it on slide 6; if the stack is still up and he wants proof, open <http://localhost:8200> and sign in with the token `lakehouse-dev-root`. Auth Methods -> approle lists one role per service; `lakehouse-s3-nessie`, `lakehouse-s3-mlflow` and `lakehouse-s3-trino` are three read-only policies pointing at three separate secret paths. Nessie, MLflow and Trino each log in as themselves and read only their own key. The storage side matches: in MinIO's console the users are `nessie-svc`, restricted to the `warehouse` bucket, `mlflow-svc`, restricted to `mlflow`, and `trino-svc`, read-only on `warehouse` - none can touch another's bucket or write where it should not. If he asks whether the credential is temporary, run `docker compose run --rm --no-deps --entrypoint sh minio-provision /temp-creds-demo.sh`: it issues a credential that expires in 20 minutes and shows that it is still refused on the other bucket. Then say the honest part: this is dev mode on a laptop, the MinIO admin pair is still a bootstrap value, nothing rotates automatically, and rotation, revocation and service-to-service TLS are the production story.
 
 If he asks about scale, the same compose file is the recipe; managed services replace the local ones one by one, and the notebook proves the code does not change.
 

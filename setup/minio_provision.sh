@@ -5,7 +5,7 @@
 # `mc`), after `minio-init` created the buckets and after `vault-init` generated
 # each service's access key. The generated keys are the same ones the consumer
 # later reads from Vault through its own AppRole, so the storage layer enforces
-# the split: Nessie can only touch `warehouse`, MLflow only `mlflow`, and Dremio can only read `warehouse`.
+# the split: Nessie can only touch `warehouse`, MLflow only `mlflow`, and Trino can only read `warehouse`.
 set -eu
 
 : "${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}"
@@ -35,7 +35,7 @@ provision() {
   svc="$1"
   bucket="$2"
   # rw = the writer (Spark through Nessie, MLflow's artifact store);
-  # ro = the reader (Dremio), which must not be able to alter the data.
+  # ro = the reader (Trino), which must not be able to alter the data.
   mode="${3:-rw}"
   policy="lakehouse-$bucket-$mode"
 
@@ -82,9 +82,7 @@ JSON
 
 provision nessie warehouse rw
 provision mlflow mlflow rw
-# Dremio only reads Iceberg tables; Spark is what commits to the warehouse.
-provision dremio warehouse ro
-# Trino takes the same seat in the modern profile: read-only on the warehouse.
+# Trino only reads Iceberg tables; Spark is what commits to the warehouse.
 provision trino warehouse ro
 
 echo "minio-provision: done"

@@ -359,8 +359,8 @@ services:
 
   trino:
     profiles: ["modern"]
-    # Pinned by tag for now; pin the digest after the first successful pull.
-    image: trinodb/trino:latest
+    # Trino 476, pinned by digest like the MinIO and aws-cli images.
+    image: trinodb/trino@sha256:0d22d9d4333a49dbb3194118d9a14e6726ed90f7eb76afdfe883df90a8b6ece1
     depends_on:
       nessie:
         condition: service_started

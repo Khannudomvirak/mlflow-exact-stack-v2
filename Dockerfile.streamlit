@@ -1,0 +1,17 @@
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+
+RUN pip install \
+        "streamlit==1.41.1" \
+        "trino==0.331.0" \
+        "pandas==2.2.3" \
+        "altair==5.5.0"
+
+WORKDIR /app
+COPY apps/streamlit/ /app/
+
+EXPOSE 8501
+CMD ["streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]

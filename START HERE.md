@@ -109,6 +109,31 @@ Restart Tableau. Open `Tableau_Churn_Dashboard.twb` in this folder and enter `ad
 - Vault: <http://localhost:8200> (token `lakehouse-dev-root`)
 - Dremio: <http://localhost:9047>
 
+## 8. Modern stack: Trino + Superset + Airflow + Streamlit
+
+This is the profile for the professor's latest request. It replaces Dremio and
+Tableau with open-source tools on the same Iceberg table.
+
+Double-click **`Modern Demo.bat`**. It starts Docker, brings up
+`docker compose --profile modern`, waits for the four new UIs, seeds Superset and
+opens the tabs.
+
+- Superset <http://localhost:8088> - `admin` / `admin` - **Churn Dashboard (Trino)**
+- Airflow <http://localhost:8085> - `admin` / `admin` - DAG `churn_marts`
+- Streamlit <http://localhost:8501> - churn by contract / internet / tenure
+- Trino <http://localhost:8080> - no UI; query it with the CLI
+
+The DAG runs hourly and can be run once by hand:
+
+```bash
+docker compose --profile modern exec airflow airflow dags test churn_marts
+docker compose --profile modern exec trino trino --catalog iceberg --schema lakehouse \
+  --execute 'SELECT * FROM mart_churn_by_contract'
+```
+
+Run one profile at a time on this laptop. The modern profile does **not** start
+Dremio; the dremio profile does **not** start Trino or Superset.
+
 ## If Dremio + notebook feel slow
 
 Docker's WSL memory limit may be tight. Do not raise it above what your PC can spare; see the hardware notes in `README.md` for the tested settings. After changing `C:\Users\<you>\.wslconfig`, run:

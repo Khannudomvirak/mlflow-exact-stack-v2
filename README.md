@@ -23,6 +23,51 @@ The data path is real: the table is stored in object storage, cataloged by
 Nessie, and read by Spark. MLflow is the added layer that records which exact
 data version each model learned from.
 
+## Two profiles
+
+`docker compose --profile dremio up -d` is the original demo: Dremio and Tableau.
+
+The **modern profile** replaces those two with the open-source quartet the
+professor asked for, on the same data and the same catalog:
+
+| Tool | Seat | Port |
+|---|---|---|
+| **Trino** | SQL over Iceberg through Nessie (replaces Dremio) | 8080 |
+| **Superset** | dashboards in a browser (replaces Tableau) | 8088 |
+| **Airflow** | scheduled ETL: Iceberg → Trino → curated marts in Postgres | 8085 |
+| **Streamlit** | ad-hoc questions against the same Trino tables | 8501 |
+
+```
+CSV -> Spark -> Iceberg (MinIO) -> Nessie catalog
+                                      |
+                         +------------+------------+
+                         v                         v
+                  Trino (read-only)         MLflow (model + data version)
+                    |        |
+             Superset     Streamlit
+                    ^
+             Airflow hourly ETL -> Postgres marts -> Superset
+```
+
+Windows: double-click **`Modern Demo.bat`** (starts Docker, brings the stack up,
+waits for the four UIs, seeds Superset, opens the tabs). Manual equivalent:
+
+```bash
+docker compose --profile modern up -d --build
+docker compose --profile modern exec trino trino \
+  --catalog iceberg --schema lakehouse --execute 'SELECT count(*) FROM churn_features'
+docker compose --profile modern exec airflow airflow dags test churn_marts
+```
+
+Logins: Superset `admin`/`admin`, Airflow `admin`/`admin`, Trino has no auth and
+is reachable only on localhost. Dremio is not started at all in this profile; on
+a machine with enough RAM the two profiles can run together, but on this 8 GB
+laptop one at a time is the rule.
+
+Why Postgres exists: Airflow should not recompute churn rates on every panel
+load, and Superset needs a metadata store. One container, two databases
+(`analytics` for the marts, `superset` for its own metadata).
+
 ## What is running
 
 | Diagram box | In this folder | Version |

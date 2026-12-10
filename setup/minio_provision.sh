@@ -84,5 +84,7 @@ provision nessie warehouse rw
 provision mlflow mlflow rw
 # Dremio only reads Iceberg tables; Spark is what commits to the warehouse.
 provision dremio warehouse ro
+# Trino takes the same seat in the modern profile: read-only on the warehouse.
+provision trino warehouse ro
 
 echo "minio-provision: done"

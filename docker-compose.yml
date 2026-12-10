@@ -47,7 +47,7 @@ services:
       VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN_ID:-lakehouse-dev-root}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      SERVICES: nessie mlflow dremio
+      SERVICES: nessie mlflow dremio trino
       TOKEN_TTL: 1h
       SEED_ROOT: /s3seed
     entrypoint: ["/bin/sh", "/vault-init.sh"]
@@ -56,6 +56,7 @@ services:
       - approle-nessie:/approle/nessie
       - approle-mlflow:/approle/mlflow
       - approle-dremio:/approle/dremio
+      - approle-trino:/approle/trino
       - s3seed:/s3seed
     restart: "no"
 
@@ -329,6 +330,241 @@ services:
         --ServerApp.token= --ServerApp.password=
     restart: unless-stopped
 
+  # ------------------------------------------------- Trino (modern profile)
+  # The open-source replacement for Dremio in the SQL seat: same Iceberg
+  # tables, same Nessie catalog, one dialect for Superset, Airflow and
+  # Streamlit. Read-only on `warehouse` (Spark commits it), so it gets its own
+  # identity and its own key exactly like the other consumers.
+  trino-creds:
+    profiles: ["modern"]
+    image: hashicorp/vault:2.2.2
+    user: "0:0"
+    depends_on:
+      vault-init:
+        condition: service_completed_successfully
+      minio-provision:
+        condition: service_completed_successfully
+    environment:
+      VAULT_ADDR: http://vault:8200
+      SERVICE: trino
+      APPROLE_DIR: /approle
+      CREDS_FILE: /credentials/s3.env
+      SECRET_PATH: secret/lakehouse/s3/trino
+    entrypoint: ["/bin/sh", "/vault-fetch.sh"]
+    volumes:
+      - ./setup/vault_fetch.sh:/vault-fetch.sh:ro
+      - approle-trino:/approle:ro
+      - s3-creds-trino:/credentials
+    restart: "no"
+
+  trino:
+    profiles: ["modern"]
+    # Pinned by tag for now; pin the digest after the first successful pull.
+    image: trinodb/trino:latest
+    depends_on:
+      nessie:
+        condition: service_started
+      trino-creds:
+        condition: service_completed_successfully
+    # The S3 pair comes from this service's own Vault-rendered file. The native
+    # S3 filesystem uses the SDK default chain, which reads these two variables.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        . /credentials/s3.env
+        export AWS_ACCESS_KEY_ID="$$S3_ACCESS_KEY"
+        export AWS_SECRET_ACCESS_KEY="$$S3_SECRET_KEY"
+        exec /usr/lib/trino/bin/launcher run
+    environment:
+      # Read by conf/trino/catalog/postgresql.properties via ${ENV:...}.
+      POSTGRES_USER: ${POSTGRES_USER:-lakehouse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lakehouse}
+    ports:
+      - "${TRINO_PORT:-8080}:8080"
+    volumes:
+      - ./conf/trino:/usr/lib/trino/etc:ro
+      - s3-creds-trino:/credentials:ro
+      - trino-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/8080'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  # ------------------------------------------------- Superset + Postgres
+  # Postgres is the curated layer Airflow writes and the home of Superset's own
+  # metadata. Superset reads the lakehouse tables through Trino and the marts
+  # through Postgres, so one dashboard can show both.
+  postgres:
+    profiles: ["modern"]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lakehouse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lakehouse}
+      POSTGRES_DB: ${POSTGRES_DB:-analytics}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./setup/postgres_init.sql:/docker-entrypoint-initdb.d/10_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  superset:
+    profiles: ["modern"]
+    build:
+      context: .
+      dockerfile: Dockerfile.superset
+    depends_on:
+      postgres:
+        condition: service_healthy
+      trino:
+        condition: service_started
+    environment:
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-lakehouse-superset-dev-key}
+      SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+      SUPERSET_METADATA_URI: postgresql+psycopg2://${POSTGRES_USER:-lakehouse}:${POSTGRES_PASSWORD:-lakehouse}@postgres:5432/superset
+      SUPERSET_LOAD_EXAMPLES: "no"
+    # Migrate, create the one admin the demo uses, then serve. Re-running is a
+    # no-op: `db upgrade` is idempotent and the admin creation is allowed to
+    # fail when the user already exists.
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        superset db upgrade
+        superset fab create-admin \
+          --username admin --password admin \
+          --firstname Lakehouse --lastname Admin \
+          --email admin@lakehouse.local || true
+        superset init
+        exec /usr/bin/run-server.sh
+    ports:
+      - "${SUPERSET_PORT:-8088}:8088"
+    volumes:
+      # Only the config file: mounting over /app would hide the package that
+      # lives at /app/superset.
+      - ./conf/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8088/health', timeout=5)\""]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+
+  # Seeds Superset once it is healthy: two database connections, the dataset,
+  # three charts, one dashboard. Safe to re-run; it looks each object up by
+  # name first.
+  superset-bootstrap:
+    profiles: ["modern"]
+    build:
+      context: .
+      dockerfile: Dockerfile.superset
+    depends_on:
+      superset:
+        condition: service_healthy
+    environment:
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_ADMIN_USER: admin
+      SUPERSET_ADMIN_PASSWORD: admin
+      SUPERSET_TRINO_URI: trino://trino@trino:8080/iceberg/lakehouse
+      SUPERSET_POSTGRES_URI: postgresql+psycopg2://${POSTGRES_USER:-lakehouse}:${POSTGRES_PASSWORD:-lakehouse}@postgres:5432/analytics
+    command: ["python", "/bootstrap/superset_bootstrap.py"]
+    volumes:
+      - ./setup/superset_bootstrap.py:/bootstrap/superset_bootstrap.py:ro
+    restart: "no"
+
+  # --------------------------------------------------------- Airflow (ETL)
+  # SequentialExecutor on SQLite on purpose: one scheduler and one webserver,
+  # no Celery, no Redis, no second Postgres. The DAG is two tasks.
+  airflow:
+    profiles: ["modern"]
+    build:
+      context: .
+      dockerfile: Dockerfile.airflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+      trino:
+        condition: service_started
+    environment:
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"
+      AIRFLOW__WEBSERVER__WORKERS: "1"
+      AIRFLOW__WEBSERVER__WEB_SERVER_PORT: "8080"
+      # SQLite plus a cold start answers the first page load slowly; the stock
+      # 120 s gunicorn-master timeout kills the webserver before it is up.
+      AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: "600"
+      AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "false"
+      AIRFLOW__LOGGING__LOGGING_LEVEL: WARNING
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
+      TRINO_HOST: trino
+      MARTS_DSN: "dbname=analytics user=${POSTGRES_USER:-lakehouse} password=${POSTGRES_PASSWORD:-lakehouse} host=postgres port=5432"
+    # Migrate, ensure the one admin exists, then run the scheduler and the web
+    # server in one container. The init is idempotent. The image's entrypoint is
+    # the `airflow` CLI, so this must replace it, not pass a command to it.
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        airflow db migrate
+        airflow users create \
+          --username "$$AIRFLOW_ADMIN_USER" --password "$$AIRFLOW_ADMIN_PASSWORD" \
+          --firstname Airflow --lastname Admin --role Admin \
+          --email admin@lakehouse.local || true
+        airflow scheduler & airflow webserver --port 8080
+        wait
+    ports:
+      - "${AIRFLOW_PORT:-8085}:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - airflow-data:/opt/airflow
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    restart: unless-stopped
+
+  # ------------------------------------------------------ Streamlit (app)
+  # A second reader of the same table, for questions a fixed dashboard cannot
+  # answer. Same read-only Trino identity, no write path.
+  streamlit:
+    profiles: ["modern"]
+    build:
+      context: .
+      dockerfile: Dockerfile.streamlit
+    depends_on:
+      trino:
+        condition: service_started
+    environment:
+      TRINO_HOST: trino
+      TRINO_PORT_INTERNAL: "8080"
+      TRINO_CATALOG: iceberg
+      TRINO_SCHEMA: lakehouse
+    ports:
+      - "${STREAMLIT_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=5)\""]
+      interval: 20s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
   # ------------------------------------------------- Optional: Dremio / BI
   # Not started by default. Needs a 6 GB WSL cap and a pre-pulled image
   # (pulling at the old 7.4 GiB cap froze the host). Dremio refuses < 4 GB heap.
@@ -355,6 +591,11 @@ volumes:
   s3-creds-mlflow:
   approle-dremio:
   s3-creds-dremio:
+  approle-trino:
+  s3-creds-trino:
+  trino-data:
+  pg-data:
+  airflow-data:
   minio-data:
   nessie-data:
   mlflow-data:

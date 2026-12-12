@@ -11,11 +11,11 @@ Using the group order on slide 1:
 | # | Speaker | Slides | Section | Target time |
 |---|---|---|---|---|
 | 1 | Khon Sotheara | 1–2 | Opening + architecture | 1:15 |
-| 2 | Khann Udomvirak | 3–5 | Six pieces, running proof, the new four tools | 2:20 |
-| 3 | Chea Sela | 6–7 | The MLflow layer + security | 1:45 |
-| 4 | Theng Sivchheng | 8–9 | Demo + Q&A lead | 1:15 |
+| 2 | Khann Udomvirak | 3–4 | Six pieces, the new four tools (one speaker, no handoff) | 2:45 |
+| 3 | Chea Sela | 5–6 | The MLflow layer + security | 1:45 |
+| 4 | Theng Sivchheng | 7–8 | Demo + Q&A lead | 1:15 |
 
-Total: about 6:35 with the security and new-tools slides. All four can join the Q&A; Theng leads the close.
+Total: about 7:00 with the security and new-tools slides. All four can join the Q&A; Theng leads the close.
 
 ## Before you present
 
@@ -46,7 +46,7 @@ Superset is the dashboard tool: it runs in the browser on port 8088 and reads Tr
 
 One thing his drawing does not show is Vault. Every credential in the stack is issued per service: Nessie, MLflow and Trino each authenticate to Vault as themselves and receive only their own key. One sentence here; the detail belongs in the Q&A.
 
-**Handoff:** Khann Udomvirak takes slides 3–5.
+**Handoff:** Khann Udomvirak takes slides 3–4.
 
 ## Slide 3 — Recipe: Six pieces, assembled bottom-up — Khann Udomvirak
 
@@ -59,7 +59,7 @@ Six pieces, bottom-up. You do not buy a lakehouse; you assemble it:
 - compute
 - ML lifecycle
 
-Name the versions: Spark 3.5.9, Iceberg 1.11, Nessie 0.109, MLflow 3.17.2, Trino 479, Superset 4.1.2, Airflow 3.
+Name the versions: Spark 3.5.9, Iceberg 1.11, Nessie 0.109, MLflow 3.17.2, Trino 484, Superset 4.1.2, Airflow 2.10.5.
 
 The role of each:
 
@@ -73,39 +73,29 @@ In production you swap MinIO for S3 and local Spark for managed Spark without to
 
 He drew six boxes and no security box, so name the seventh piece out loud: Vault. It is not in the diagram because it stores no data — it stores credentials, and each service gets its own.
 
-## Slide 4 — Proof: What is actually running — Khann Udomvirak
+## Slide 4 — The new four: What the four tools actually do — one speaker, about 1:45
 
-This is the honest hardware slide.
+One person delivers this slide from start to finish. There is no handoff in the middle.
 
-On an 8 GB laptop the whole stack uses about 3.8 GB of containers; MLflow is the biggest at 1.4 GB, Trino and Airflow are next at 0.76 and 0.73 GB, and Vault — the newest piece — is the smallest at 0.28 GB.
+Start with the answer: these four tools are open source, they read the same Iceberg table, and there is no Dremio and no Tableau in this path. Then take the four cards left to right.
 
-The modern profile is seventeen compose services: the long-running containers plus the one-shot init and sidecar jobs. The init and sidecar containers exit once they have done their job, so they cost nothing at rest.
+**1. Trino, port 8080.** The SQL engine. It reads Iceberg through Nessie, and it can join Postgres in the same query. Its MinIO key is read-only, so the BI path cannot change the lake.
 
-The trick was capping the WSL VM at 6 GB: the default ~3.9 GB was too small, and a large image pull at 7.4 GiB froze the host.
+**2. Superset, port 8088, `admin` / `admin`.** The dashboard. Four charts: churn by contract, tenure group, internet service, and the mart version Airflow writes. A bootstrap script creates the connection, dataset, charts and dashboard, so there is nothing to build on stage.
 
-The 3.8 GB figure is containers only, measured on 2026-12-10 with every UI up and 2.6 GB free on the host.
+**3. Airflow, port 8085, `admin` / `admin`.** The schedule. The DAG `churn_marts` runs every hour. `extract` reads three aggregates from Trino, `load` writes them into Postgres. Each load clears its table first, so a rerun does not double count.
 
-Every box is live: Trino returns 2,500 rows from the Iceberg table, Superset serves the four charts, Airflow loads the three marts, Streamlit answers from the same Trino connection.
+**4. Streamlit, port 8501.** The question box. Pick a dimension, it runs one Trino query, and it shows the totals and the table. Good for a one-off question.
 
-Rule for the demo: stop MLflow when the machine gets tight; it is the single heaviest container and the BI path does not need it.
+The line to land: same table, four doors. Trino queries it, Superset and Streamlit show it, Airflow turns it into small Postgres tables. All of it reads the commit Spark wrote, so the dashboard and the model cannot disagree.
 
-## Slide 5 — The new four: What the four tools actually do — Khann Udomvirak
+Proof if he asks: 2,500 rows from Trino, four charts in Superset, 3, 4 and 3 rows from the DAG.
 
-This is his latest request, answered on one slide.
+The honest limit: these four are a second front end. Model tracking stays in MLflow.
 
-Trino takes the SQL seat Dremio had. It reads Iceberg through Nessie on port 8080, and its MinIO user is read-only, so nothing in the BI path can change the lake. It also joins Postgres in the same query, which is what makes the marts useful.
+**Handoff:** after this slide one person has carried the new stack alone; the next speaker takes slides 5–6.
 
-Superset is the dashboard: four charts on 8088, seeded by a bootstrap script, so there is nothing to build on stage. Churn by contract, by tenure group, by internet service, plus the mart version Airflow writes.
-
-Airflow is the schedule: an hourly DAG pulls those three aggregates out of Trino with SQL and loads them into Postgres, so the dashboard reads a small table instead of recomputing.
-
-Streamlit is the question box on 8501, for one-off questions that do not deserve a chart.
-
-The line to land: all four read the same Nessie commit Spark wrote, so the dashboard and the model cannot disagree about the data.
-
-**Handoff:** Chea Sela takes slides 6–7.
-
-## Slide 6 — The MLflow layer: From data version to model version — Chea Sela
+## Slide 5 — The MLflow layer: From data version to model version — Chea Sela
 
 This is the slide that answers where MLflow fits.
 
@@ -117,7 +107,7 @@ Each run logs `training_nessie_commit`, the row count, and the metrics. The bett
 
 If he asks why not a snapshot id: Nessie exposes only the snapshot for the current commit; the commit hash is the Git-like handle.
 
-## Slide 7 — Security: Who is allowed to read what — Chea Sela
+## Slide 6 — Security: Who is allowed to read what — Chea Sela
 
 This answers his second question: where do credentials come from, and what does service to service actually mean.
 
@@ -133,9 +123,9 @@ The second half of service to service is that a credential is never permanent. A
 
 The honest part: this is dev mode on a laptop, the MinIO admin pair is still a bootstrap value from `.env`, nothing rotates automatically, and production adds rotation, revocation and service-to-service TLS.
 
-**Handoff:** Theng Sivchheng takes slides 8–9.
+**Handoff:** Theng Sivchheng takes slides 7–8.
 
-## Slide 8 — Demo: Four minutes, four stops — Theng Sivchheng
+## Slide 7 — Demo: Four minutes, four stops — Theng Sivchheng
 
 Demo script.
 
@@ -159,7 +149,7 @@ That is Trino reading the Airflow-written Postgres marts in the same session as 
 
 The stack provisions its own identities on start: Vault issues each service a role, and MinIO gets a matching bucket-scoped user. There is nothing extra to click.
 
-## Slide 9 — Q&A: Questions we expect — Theng Sivchheng, then all four
+## Slide 8 — Q&A: Questions we expect — Theng Sivchheng, then all four
 
 Close with the three likely questions and the one-liner: MLflow does not replace the lakehouse; it makes the lakehouse auditable. Question 2 on the slide is deliberately short: identity got its own slide, so the detail is on slide 6 and this card only names it.
 

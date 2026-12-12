@@ -4,6 +4,8 @@ Scope: this repository only. `../MLflow PIP Only V1/` and `PP/Project Practicum 
 
 Product: a working Docker demo of the professor's lakehouse diagram (paper 2310.08697), not a churn-prediction product. The churn CSVs are the test load that proves one Iceberg table serves a BI dashboard and trains a model, with MLflow binding each model to a Nessie commit. Verified on one 8 GB Windows laptop; anything untested is marked below.
 
+There is no unit-test suite and no linter config. The Docker checks below are the test suite; run them instead of looking for `pytest` or `npm test`.
+
 ## Commands
 
 ```bash
@@ -27,6 +29,8 @@ docker compose --profile modern exec airflow airflow dags test churn_marts
 # "extracted 10 aggregate rows", then 3/4/3 rows into the Postgres marts
 ```
 
+The launcher decides whether to ingest with a different probe: `SELECT 1 FROM iceberg.lakehouse.churn_features LIMIT 1` through Trino. It does **not** compare `state/ingest_summary.json`. The ingest job appends when the table exists, so a hash mismatch would load the two batches a second time and trip the 2,000 / 2,500 row asserts.
+
 MLflow runs are **never** automatic: Jupyter -> `notebooks/lakehouse_mlflow.ipynb` -> Run All. A fresh stack has zero runs until someone clicks it.
 
 UIs, all bound to localhost: Trino `:8080` (no auth), Superset `:8088` (`admin`/`admin`), Airflow `:8085` (`admin`/`admin`), Streamlit `:8501`, Postgres `:5433` (`lakehouse`/`lakehouse`), MLflow `:5000`, Vault `:8200` (token `lakehouse-dev-root`), Jupyter `:8888`, MinIO `:9001` (`minioadmin`/`minioadmin`), Nessie `:19120`. Jupyter and MLflow have no auth; never publish these ports.
@@ -34,16 +38,16 @@ UIs, all bound to localhost: Trino `:8080` (no auth), Superset `:8088` (`admin`/
 ## Layout
 
 - `docker-compose.yml`: 10 services / 9 volumes plain (ML core), 17 / 13 with `--profile modern`. Five services carry `profiles: ["modern"]`, so plain `up` omits them on purpose; the launcher passes the profile.
-- `jobs/ingest.py`: two batches -> two Nessie commits (2,000 then 2,500 rows, asserted). `jobs/make_data.py` regenerates the CSVs; `state/ingest_summary.json` holds the last commit hashes. `Modern Demo.bat` runs it when `iceberg.lakehouse.churn_features` is missing, never when the table already exists, so a reset no longer leaves every Trino dashboard on an empty lakehouse.
+- `jobs/ingest.py`: two batches -> two Nessie commits (2,000 then 2,500 rows, asserted). `jobs/make_data.py` regenerates the CSVs; `state/ingest_summary.json` holds the last commit hashes.
 - Modern profile code: `conf/trino/` (`config/node/jvm.properties` + `catalog/{iceberg,postgresql}.properties`), `conf/superset/superset_config.py`, `dags/churn_marts.py`, `apps/streamlit/app.py`, `setup/postgres_init.sql`, `setup/superset_bootstrap.py`.
 - Identity code: `setup/vault_init.sh`, `vault_fetch.sh`, `minio_provision.sh`, `temp_creds_demo.sh` plus the `vault*` / `*-creds` services.
-- Docs: `README.md` (reference, has the screenshots), `START HERE.md` (setup), `Presentation_Script.md` (one section per slide), `MLflow_Exact_Stack_V2_Presentation.pptx` (9 slides, slide 5 is "the new four"), `STS&Vault.pptx` + `STS&Vault_Script.md`.
+- Docs: `README.md` (reference, has the screenshots), `START HERE.md` (setup), `Presentation_Script.md` (one section per slide), `MLflow_Exact_Stack_V2_Presentation.pptx` (8 slides, slide 4 is "the new four"), `STS&Vault.pptx` + `STS&Vault_Script.md`. `1. Introduction to PRISM.pptx` is the paper intro, not part of the demo.
 
 ## Architecture
 
 CSV -> Spark ingest -> Parquet + Iceberg in MinIO -> Nessie commits -> the same table read by Trino (Superset, Streamlit, and Airflow writing Postgres marts) and by Spark (Jupyter -> MLflow). Vault gives each consumer its own AppRole, its own KV path and its own bucket-scoped MinIO key.
 
-Pins: Spark 3.5.9, Iceberg 1.11.0, Nessie 0.109.0, MLflow 3.17.2, Superset 4.1.2, Vault 2.2.2, `postgres:16-alpine`, Trino by digest, plus MinIO/aws-cli digests. The MLflow assistant patch is tied to 3.17.2 and fails the build on a version bump.
+Pins: Spark 3.5.9, Iceberg 1.11.0, Nessie 0.109.0, MLflow 3.17.2, Superset 4.1.2, Airflow 2.10.5, Vault 2.2.2, `postgres:16-alpine`, Trino 484 by digest, plus MinIO/aws-cli digests. The MLflow assistant patch is tied to 3.17.2 and fails the build on a version bump.
 
 ## Rules that will bite
 
@@ -53,7 +57,7 @@ Pins: Spark 3.5.9, Iceberg 1.11.0, Nessie 0.109.0, MLflow 3.17.2, Superset 4.1.2
 - KV v2 policy paths are resolved relative to the mount (`secret/data/<path>`). A doubled `secret/data/secret/...` once rendered **empty** keys while the sidecar still exited 0; `vault_fetch.sh` now aborts on an empty read.
 - Nessie needs dotted Quarkus properties through `env "nessie.catalog.secrets.access-key.name=..."` because a shell cannot export dotted names. In compose, shell variables need `$$VAR` or Compose interpolates first.
 - MinIO refuses a service-account expiry under 15 minutes (`invalid service account expiration`); `temp_creds_demo.sh` defaults to 20.
-- Memory tuning is deliberate: Spark driver 768 MB, Nessie 512 MB heap + 32 MB cache, MLflow `--workers=1`, Trino 1 GB heap, WSL capped at 6 GB. MLflow (~1.4 GB) is the heaviest container; stop it when only the BI path is needed.
+- Memory tuning is deliberate: Spark driver 768 MB, Nessie 512 MB heap + 32 MB cache, MLflow `--workers=1`, Trino 1 GB heap, WSL capped at 6 GB. MLflow is the heaviest container (about 1.7 GB with the modern profile up); stop it when only the BI path is needed.
 - MLflow tracking store is `sqlite:///mlflow.db` inside the container's `/mlflow`, artifacts go to the `mlflow` bucket, champion is `models:/churn_classifier@champion`. V2 logs `training_nessie_commit`; V1 used `training_snapshot_id` - never cross-copy.
 - On Git Bash, prefix `MSYS_NO_PATHCONV=1` for `docker exec`/`cp` with container paths (`/workspace/...`, `/temp-creds-demo.sh`). `findstr /x` never matches `docker compose ps` output; use plain `findstr <name>`.
 
@@ -67,6 +71,14 @@ Pins: Spark 3.5.9, Iceberg 1.11.0, Nessie 0.109.0, MLflow 3.17.2, Superset 4.1.2
 - Superset's API needs a session cookie plus `X-CSRFToken`, and list endpoints take rison: `?q=(page_size:100)`, not `=`. Chart creation wants `datasource_id` + `datasource_type`, not `datasource`.
 - The Airflow image's entrypoint is the `airflow` CLI, so a shell step must replace it (`entrypoint: ["/bin/bash", "-c"]`), or `airflow /bin/bash -c ...` is parsed as an unknown subcommand. On SQLite the default 120 s gunicorn-master timeout kills the webserver on a cold start; `AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT=600` fixes it. Port 8793 in the logs is the scheduler's log server, not the UI. Without `AIRFLOW__WEBSERVER__SECRET_KEY` the webserver generates a random key per start, so a browser cookie from before a restart no longer verifies, the session arrives empty and the login form answers `The CSRF session token is missing`; the compose file now pins `${AIRFLOW_SECRET_KEY:-lakehouse-dev-airflow-secret}`. A recreated container also finds `airflow-webserver.pid` on the `airflow-data` volume and refuses to start (`Already running on PID ...`), so the command removes the stale pid files first.
 - The ETL DAG writes `mart_churn_by_contract`, `..._tenure_group`, `..._internet_service` into Postgres; Superset reaches them through the `Marts Postgres` connection and the lake through `Lakehouse Trino`.
+
+## Docs and decks
+
+- `README.md` is stale on the decks: it still says both are 9 slides and that the V2 deck has "no separate script". Truth: both decks are 8 slides, and `Presentation_Script.md` carries one section per slide.
+- Every slide carries a section label (`01   -   ARCHITECTURE`, with a middle dot in the deck) and a page number as two separate text boxes. Removing a slide means renumbering both on every later slide, not only deleting.
+- The MLflow slide (slide 5, `04 - THE MLFLOW LAYER`) holds `<training-hash>` / `<current-hash>` slots. Never paste real commit hashes there; a reset issues new hashes.
+- Edit `.pptx` with python-pptx (1.0.2 is installed). There is no LibreOffice here, so you cannot render a slide to check it: read the text back and say you did not view the layout.
+- PowerPoint keeps a `~$<name>.pptx` lock while the deck is open, and a write then fails with `Device or resource busy`. Close PowerPoint first. `~*` is gitignored, so the lock file never shows in `git status`.
 
 ## Service-to-service identity (what the teacher asked for)
 
@@ -90,14 +102,14 @@ Verification means running it. Checked on 2026-12-10 with `--profile modern` up:
 - Core endpoints answer: MLflow `/health`, Jupyter `/api`, Nessie `/api/v2/trees/main`, MinIO `/minio/health/live`, Vault `/v1/sys/health`.
 - Trino returns 2500 rows from `iceberg.lakehouse.churn_features` and federates: `SELECT count(*) FROM postgresql.public.mart_churn_by_contract` -> 3.
 - Superset has 2 connections, 2 datasets, 4 charts; `POST /api/v1/chart/data` returns rows for each, and the dashboard renders all four in a browser (no error cards) - that is where `assets/*.png` came from.
-- Airflow `airflow dags test churn_marts` loads 3/4/3 rows; `/health` is 200 and `/` redirects.
+- Airflow `airflow dags test churn_marts` loads 3/4/3 rows; `/health` is 200 and `/` redirects. After the 2026-12-12 fix a cookie issued before `docker compose restart airflow` still logs in.
 - Streamlit `/_stcore/health` answers 200 and its own Trino connection returns 2500 rows.
 - Nessie `main` matches `state/ingest_summary.json` after ingestion.
 - The five one-shots exit 0; each AppRole reads only its own path (403 elsewhere or on write); each MinIO user reaches only its own bucket; `temp_creds_demo.sh` issues, proves scoping, revokes.
 - A second `up` duplicates neither users, datasets, charts nor the dashboard.
 - MLflow shows 2 runs (`rf-100` better, ~0.80 ROC AUC) and `@champion` on version 1.
 
-Known-unverified, do not claim otherwise: the modern services have never been cold-started together from `down -v`; the browser check ran after a manual `superset-bootstrap`, not on fresh volumes; no 16 GB or clean machine has been tested.
+Known-unverified, do not claim otherwise: the modern services have never been cold-started together from `down -v`; the browser check ran after a manual `superset-bootstrap`, not on fresh volumes; no 16 GB or clean machine has been tested; the trimmed 8-slide deck was checked by reading its text, never opened in PowerPoint.
 
 Behaviour changes must update `README.md`, `START HERE.md`, `Presentation_Script.md` and this file together. `STS&Vault_Script.md` is pinned to `temp_creds_demo.sh`: change both or neither.
 

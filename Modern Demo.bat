@@ -17,7 +17,7 @@ if not exist "%DOCKER_EXE%" (
   exit /b 1
 )
 
-echo [1/5] Starting Docker Desktop...
+echo [1/6] Starting Docker Desktop...
 start "" "%DOCKER_EXE%"
 for /l %%i in (1,1,90) do (
   timeout /t 2 /nobreak >nul
@@ -28,19 +28,27 @@ pause
 exit /b 1
 
 :docker_ready
-echo [2/5] Starting MinIO, Nessie, MLflow, Spark, Trino, Postgres, Superset, Airflow and Streamlit...
+echo [2/6] Starting MinIO, Nessie, MLflow, Spark, Trino, Postgres, Superset, Airflow and Streamlit...
 docker compose --profile modern up -d --build
 if errorlevel 1 goto fail
 
-echo [3/5] Waiting for the four new UIs...
+echo [3/6] Waiting for the four new UIs...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$urls=@('http://localhost:8080/v1/info','http://localhost:8088/health','http://localhost:8085/health','http://localhost:8501/_stcore/health'); foreach($u in $urls){$ok=$false; for($i=0;$i -lt 90;$i++){try{$r=Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 $u; if($r.StatusCode -eq 200){$ok=$true;break}}catch{}; Start-Sleep -Seconds 2}; if(-not $ok){Write-Host ('Timed out waiting for ' + $u); exit 1}}; Write-Host 'Trino, Superset, Airflow and Streamlit are up.'"
 if errorlevel 1 goto fail
 
-echo [4/5] Seeding the Superset dashboard if it is not there yet...
+echo [4/6] Loading the lakehouse if it is empty...
+docker compose --profile modern exec -T trino trino --execute "SELECT 1 FROM iceberg.lakehouse.churn_features LIMIT 1" >nul 2>&1
+if not errorlevel 1 goto lakehouse_ready
+echo   No iceberg.lakehouse.churn_features yet, running the Spark ingest job...
+docker compose --profile modern exec -T spark spark-submit --master "local[2]" /workspace/jobs/ingest.py
+if errorlevel 1 goto fail
+:lakehouse_ready
+
+echo [5/6] Seeding the Superset dashboard if it is not there yet...
 docker compose --profile modern up -d superset-bootstrap
 if errorlevel 1 goto fail
 
-echo [5/5] Opening the UIs...
+echo [6/6] Opening the UIs...
 start "" http://localhost:8088/superset/dashboard/1/
 start "" http://localhost:8501/
 start "" http://localhost:8085/

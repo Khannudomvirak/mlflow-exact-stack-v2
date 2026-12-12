@@ -475,6 +475,11 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"
+      # Without a fixed key the webserver generates a random one per start, so a
+      # session cookie from before a restart fails signature checks, the session
+      # arrives empty, and the login form answers "The CSRF session token is
+      # missing." A stable dev-only key keeps that cookie valid across restarts.
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-lakehouse-dev-airflow-secret}
       AIRFLOW__WEBSERVER__WORKERS: "1"
       AIRFLOW__WEBSERVER__WEB_SERVER_PORT: "8080"
       # SQLite plus a cold start answers the first page load slowly; the stock
@@ -498,6 +503,9 @@ services:
           --username "$$AIRFLOW_ADMIN_USER" --password "$$AIRFLOW_ADMIN_PASSWORD" \
           --firstname Airflow --lastname Admin --role Admin \
           --email admin@lakehouse.local || true
+        # A recreated container finds the previous webserver's pid file on the
+        # airflow-data volume and refuses to start ("Already running on PID ...").
+        rm -f /opt/airflow/airflow-webserver.pid /opt/airflow/airflow-scheduler.pid
         airflow scheduler & airflow webserver --port 8080
         wait
     ports:

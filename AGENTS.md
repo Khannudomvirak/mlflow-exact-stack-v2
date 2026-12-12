@@ -7,7 +7,7 @@ Product: a working Docker demo of the professor's lakehouse diagram (paper 2310.
 ## Commands
 
 ```bash
-"Modern Demo.bat"        # Windows launcher: up --build, wait for UIs, seed Superset, open tabs
+"Modern Demo.bat"        # Windows launcher: up --build, wait for UIs, ingest if the lakehouse is empty, seed Superset, open tabs
 "Reset Demo.bat"         # destructive: down -v, wipes all 13 volumes
 "Show STS.bat"           # temporary-credential demo against a LIVE stack
 
@@ -34,7 +34,7 @@ UIs, all bound to localhost: Trino `:8080` (no auth), Superset `:8088` (`admin`/
 ## Layout
 
 - `docker-compose.yml`: 10 services / 9 volumes plain (ML core), 17 / 13 with `--profile modern`. Five services carry `profiles: ["modern"]`, so plain `up` omits them on purpose; the launcher passes the profile.
-- `jobs/ingest.py`: two batches -> two Nessie commits (2,000 then 2,500 rows, asserted). `jobs/make_data.py` regenerates the CSVs; `state/ingest_summary.json` holds the last commit hashes.
+- `jobs/ingest.py`: two batches -> two Nessie commits (2,000 then 2,500 rows, asserted). `jobs/make_data.py` regenerates the CSVs; `state/ingest_summary.json` holds the last commit hashes. `Modern Demo.bat` runs it when `iceberg.lakehouse.churn_features` is missing, never when the table already exists, so a reset no longer leaves every Trino dashboard on an empty lakehouse.
 - Modern profile code: `conf/trino/` (`config/node/jvm.properties` + `catalog/{iceberg,postgresql}.properties`), `conf/superset/superset_config.py`, `dags/churn_marts.py`, `apps/streamlit/app.py`, `setup/postgres_init.sql`, `setup/superset_bootstrap.py`.
 - Identity code: `setup/vault_init.sh`, `vault_fetch.sh`, `minio_provision.sh`, `temp_creds_demo.sh` plus the `vault*` / `*-creds` services.
 - Docs: `README.md` (reference, has the screenshots), `START HERE.md` (setup), `Presentation_Script.md` (one section per slide), `MLflow_Exact_Stack_V2_Presentation.pptx` (9 slides, slide 5 is "the new four"), `STS&Vault.pptx` + `STS&Vault_Script.md`.
@@ -65,7 +65,7 @@ Pins: Spark 3.5.9, Iceberg 1.11.0, Nessie 0.109.0, MLflow 3.17.2, Superset 4.1.2
 - Charts must be `viz_type: "dist_bar"`. Plain `"bar"` in 4.1 is the legacy *time-series* bar and fails at render time ("Datetime column not provided"); `"echarts_timeseries_bar"` also needs a temporal x-axis, and `contract` is categorical.
 - A dashboard only gets its charts through the **PUT** path: `DashboardDAO.set_dash_metadata` rebuilds `dashboard.slices` from `json_metadata.positions[*].meta.chartId`. Sending only `position_json` renders the layout with "There is no chart definition associated with this component". Creation never attaches charts, so `superset_bootstrap.py` creates and then PUTs.
 - Superset's API needs a session cookie plus `X-CSRFToken`, and list endpoints take rison: `?q=(page_size:100)`, not `=`. Chart creation wants `datasource_id` + `datasource_type`, not `datasource`.
-- The Airflow image's entrypoint is the `airflow` CLI, so a shell step must replace it (`entrypoint: ["/bin/bash", "-c"]`), or `airflow /bin/bash -c ...` is parsed as an unknown subcommand. On SQLite the default 120 s gunicorn-master timeout kills the webserver on a cold start; `AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT=600` fixes it. Port 8793 in the logs is the scheduler's log server, not the UI.
+- The Airflow image's entrypoint is the `airflow` CLI, so a shell step must replace it (`entrypoint: ["/bin/bash", "-c"]`), or `airflow /bin/bash -c ...` is parsed as an unknown subcommand. On SQLite the default 120 s gunicorn-master timeout kills the webserver on a cold start; `AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT=600` fixes it. Port 8793 in the logs is the scheduler's log server, not the UI. Without `AIRFLOW__WEBSERVER__SECRET_KEY` the webserver generates a random key per start, so a browser cookie from before a restart no longer verifies, the session arrives empty and the login form answers `The CSRF session token is missing`; the compose file now pins `${AIRFLOW_SECRET_KEY:-lakehouse-dev-airflow-secret}`. A recreated container also finds `airflow-webserver.pid` on the `airflow-data` volume and refuses to start (`Already running on PID ...`), so the command removes the stale pid files first.
 - The ETL DAG writes `mart_churn_by_contract`, `..._tenure_group`, `..._internet_service` into Postgres; Superset reaches them through the `Marts Postgres` connection and the lake through `Lakehouse Trino`.
 
 ## Service-to-service identity (what the teacher asked for)

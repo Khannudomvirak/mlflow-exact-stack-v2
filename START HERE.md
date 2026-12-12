@@ -24,16 +24,19 @@ docker compose --profile modern down -v
 
 This wipes the MinIO data, the Nessie catalog, the MLflow database, the Postgres
 marts, the Airflow metadata and all Vault state. The next `Modern Demo.bat`
-rebuilds everything it can on its own.
+rebuilds everything it can on its own: it runs the Spark ingest job whenever the
+`iceberg.lakehouse.churn_features` table is missing, so a reset no longer leaves
+the dashboards reading an empty lakehouse.
 
 ## 2. Start the stack
 
 Double-click `Modern Demo.bat`.
 
 It starts Docker Desktop if needed, brings up Vault, MinIO, Nessie, MLflow,
-Spark/Jupyter, Trino, Postgres, Superset, Airflow and Streamlit, seeds the
-Superset dashboard, and opens the tabs. The first run pulls images and can take
-several minutes.
+Spark/Jupyter, Trino, Postgres, Superset, Airflow and Streamlit, creates the
+Iceberg table with the Spark ingest job when the lakehouse is empty (2,000 rows
+and then 2,500), seeds the Superset dashboard, and opens the tabs. The first run
+pulls images and can take several minutes.
 
 ## 3. Superset (dashboards)
 

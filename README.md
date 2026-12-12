@@ -232,7 +232,8 @@ for asking questions.
 
 Double-click **`Modern Demo.bat`**. It starts Docker Desktop if it is not
 already running, brings the modern profile up, waits for Trino, Airflow,
-Superset and Streamlit, seeds the Superset dashboard, and opens the tabs:
+Superset and Streamlit, runs the Spark ingest job if the lakehouse has no
+Iceberg table yet, seeds the Superset dashboard, and opens the tabs:
 
 - Superset: <http://localhost:8088> (`admin` / `admin`)
 - Streamlit: <http://localhost:8501>
@@ -274,9 +275,10 @@ docker compose down
 docker compose --profile modern down -v
 ```
 
-`Modern Demo.bat` reruns ingestion only when the lakehouse does not match
-`state/ingest_summary.json`. To force a rerun, use the `spark-submit` command
-above; to wipe all volumes, use the reset command below.
+`Modern Demo.bat` runs ingestion only when the `iceberg.lakehouse.churn_features`
+table is missing, so an existing lakehouse is never loaded twice. To force a
+rerun, use the `spark-submit` command above; to wipe all volumes, use the reset
+command below.
 
 ## The 4-minute demo
 
@@ -356,6 +358,10 @@ Superset's dashboard is re-seeded by `superset-bootstrap` on the next start.
   the `s3seed` volume on the next `up`, and running services keep working meanwhile.
   If that volume was deleted the keys rotate, so recreate the consumers:
   `docker compose up -d --force-recreate nessie mlflow`.
+- **Airflow login says `The CSRF session token is missing`** - the webserver needs a
+  fixed `AIRFLOW__WEBSERVER__SECRET_KEY` (the compose file sets
+  `AIRFLOW_SECRET_KEY` or a dev default). If you hit it, reload the login page
+  once so the browser replaces its stale session cookie, then sign in again.
 - **Port already in use** - change `MLFLOW_PORT`, `JUPYTER_PORT`, `MINIO_API_PORT`,
   `MINIO_CONSOLE_PORT`, `NESSIE_PORT`, `VAULT_PORT`, `SUPERSET_PORT`,
   `AIRFLOW_PORT`, `STREAMLIT_PORT`, `TRINO_PORT` or `PG_PORT` in a `.env` file
